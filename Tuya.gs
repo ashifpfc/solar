@@ -1,7 +1,7 @@
 /*************************************************************
  *  PC311_W_TY — SOLAR & GRID COMMAND CENTER
  *  Add-on file : Tuya.gs   (energy meter connector)
- *  Version     : 4.4.0
+ *  Version     : 4.4.1
  *
  *  Pulls live readings straight from the smart energy meter's
  *  cloud account and feeds them into the same daily row the
@@ -17,7 +17,7 @@
  *  safe to share or publish.
  *************************************************************/
 
-const METER_VERSION = '4.4.0';
+const METER_VERSION = '4.4.1';
 const MP = {                       // property keys
   base:   'TUYA_BASE',
   id:     'TUYA_ACCESS_ID',
@@ -178,6 +178,7 @@ function connectMeter() {
   });
   p.deleteProperty(MP.map);
   p.deleteProperty(MP.last);
+  CacheService.getScriptCache().remove('TUYA_TOKEN');   // never reuse a sign-in from older credentials
 
   /* prove it works and learn the meter's own scaling */
   try {
@@ -251,7 +252,7 @@ function meterToken_(c) {
   return token;
 }
 
-function meterGet_(path) {
+function meterGet_(path, isRetry) {
   const c = meterConfig_();
   const token = meterToken_(c);
   const t = String(Date.now());
@@ -265,13 +266,21 @@ function meterGet_(path) {
     }
   });
   const body = JSON.parse(res.getContentText() || '{}');
+
+  /* A held sign-in can outlive the credentials it was made with, which
+     looks exactly like a bad signature. Throw the sign-in away and try
+     once more; if the credentials really are wrong, signing in again
+     fails and says so plainly. */
+  if (!body.success && !isRetry &&
+      ['1004', '1010', '1011', '1100'].indexOf(String(body.code)) > -1) {
+    CacheService.getScriptCache().remove('TUYA_TOKEN');
+    return meterGet_(path, true);
+  }
+
   if (!body.success) {
-    if (String(body.code) === '1010' || String(body.code) === '1011') {
-      CacheService.getScriptCache().remove('TUYA_TOKEN');
-    }
     const hint = {
       '1106': 'The project is not allowed to call this address, or the meter is not linked to it.',
-      '1004': 'The Access Secret does not match the Access ID.',
+      '1004': 'The signature was rejected. Re-enter the Access Secret with "Connect Energy Meter" \u2014 a missing or extra character is the usual cause.',
       '1010': 'The sign in token expired; try once more.',
       '2406': 'This meter does not belong to the linked app account.',
       '28841101': 'The cloud service subscription for this project has run out.'
