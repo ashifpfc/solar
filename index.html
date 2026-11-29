@@ -150,7 +150,7 @@ canvas{cursor:pointer}
       </div>
     </div>
     <div class="row">
-      <span class="chip" id="chVer">v4.3.1</span>
+      <span class="chip" id="chVer">v4.3.2</span>
       <span class="chip" id="chPhase"><span class="dot"></span>—</span>
       <span class="chip ok" id="chLink"><span class="dot"></span>LIVE</span>
       <span class="clock" id="clock">--:--:--</span>
@@ -207,7 +207,7 @@ canvas{cursor:pointer}
       <div class="legend">
         <span><i style="background:var(--solar)"></i>Solar</span>
         <span><i style="background:var(--load)"></i>Home Load</span>
-        <span><i style="background:var(--grid)"></i>Grid</span>
+        <span><i style="background:var(--grid)"></i>Grid <span class="dim">(green while exporting)</span></span>
       </div>
     </div>
     <svg id="flow" viewBox="0 0 900 210" preserveAspectRatio="xMidYMid meet"></svg>
@@ -341,7 +341,7 @@ canvas{cursor:pointer}
   </div>
 
   <div class="t-xs dim" style="text-align:center;padding:6px 0 18px">
-    PC311_W_TY Solar &amp; Grid Command Center · Build <span id="footVer">4.3.1</span> · <span id="footPlant">—</span>
+    PC311_W_TY Solar &amp; Grid Command Center · Build <span id="footVer">4.3.2</span> · <span id="footPlant">—</span>
   </div>
 </div>
 
@@ -379,7 +379,7 @@ canvas{cursor:pointer}
  * PC311_W_TY — Solar & Grid Command Center  |  Front end
  * Build 4.0.0
  *************************************************************/
-const BUILD = '4.3.1';
+const BUILD = '4.3.2';
 
 const S = {
   cfg: null,
@@ -774,7 +774,7 @@ function paintAll(light) {
   $('kLoadBar').style.width = clamp((last.loadW / capW) * 100, 0, 100) + '%';
 
   $('kGrid').textContent = (gridW >= 0 ? '+' : '') + gridW.toLocaleString() + ' W';
-  $('kGrid').style.color = gridW >= 0 ? css('--load') : css('--good');
+  $('kGrid').style.color = gridW >= 0 ? css('--grid') : css('--good');
   $('kGridSub').textContent = (gridW >= 0 ? 'Importing' : 'Exporting') + ' · In ' + n4(t.imp) + ' / Out ' + n4(t.exp) + ' kWh';
   $('kGridBar').style.width = clamp((Math.abs(gridW) / capW) * 100, 0, 100) + '%';
 
@@ -817,7 +817,7 @@ function drawFlow(solarW, loadW) {
   const importing = grid > 0;
   const cS = css('--solar'), cL = css('--load'), cG = css('--grid'), cOK = css('--good');
   const mut = css('--mut'), txt = css('--txt'), nodeF = css('--panel2'), nodeS = css('--line2');
-  const gridCol = importing ? cL : cOK;
+  const gridCol = importing ? cG : cOK;   // grid keeps its own colour; green only while exporting
 
   const node = (x, y, w, h, col, icon, label, val, vcol) => `
     <g>
@@ -856,7 +856,7 @@ function drawFlow(solarW, loadW) {
     node(670, 55, 190, 110, gridCol, '🔌', 'GRID', (grid >= 0 ? '+' : '') + grid.toLocaleString() + ' W', gridCol) +
     pipe(230, 355, 110, cS, selfUse > 0, sp(selfUse), selfUse > 0 ? selfUse.toLocaleString() + ' W to home' : 'no solar') +
     (importing
-      ? pipe(670, 545, 110, cL, grid > 0, sp(grid), grid.toLocaleString() + ' W from grid')
+      ? pipe(670, 545, 110, cG, grid > 0, sp(grid), grid.toLocaleString() + ' W from grid')
       : pipe(545, 670, 110, cOK, grid < 0, sp(-grid), Math.abs(grid).toLocaleString() + ' W exported'));
 }
 
