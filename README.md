@@ -1,6 +1,6 @@
 # PC311_W_TY — Solar & Grid Command Center
 
-Build **4.3.0** · a live monitoring dashboard for a rooftop net-metering solar plant.
+Build **4.3.1** · a live monitoring dashboard for a rooftop net-metering solar plant.
 
 The dashboard shows generation, household consumption, grid import and export,
 self-sufficiency, tariff savings and avoided CO₂ — with an animated energy-flow
@@ -44,8 +44,10 @@ inside the dashboard.
 
 ## Connecting a smart energy meter
 
-Add `Tuya.gs` as a second script file, reload the spreadsheet, then use the
-menu: **Connect Energy Meter**, **Show Meter Data Points**, **Pull Reading
+Add `Tuya.gs` as a second script file and reload the spreadsheet. Reaching an
+outside service needs a permission that is only requested the first time the
+script tries it, so run `authorizeMeterAccess` once from the script editor and
+approve the prompt. After that, use the menu: **Connect Energy Meter**, **Show Meter Data Points**, **Pull Reading
 Now**, **Start Auto Pull**. Setup asks for the data centre, Access ID, Access
 Secret and device identifier, and keeps them in the script's private property
 store — never in a file, so nothing secret is published here.

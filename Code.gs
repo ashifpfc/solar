@@ -1,7 +1,7 @@
 /*************************************************************
  *  PC311_W_TY — SOLAR & GRID COMMAND CENTER
  *  Backend : Code.gs
- *  Version : 4.3.0
+ *  Version : 4.3.1
  *  Engine  : Apps Script  +  Spreadsheet  (self-installing)
  *
  *  WHAT THIS FILE DOES
@@ -21,7 +21,7 @@
  *     live figures from this workbook.
  *************************************************************/
 
-const APP_VERSION   = '4.3.0';
+const APP_VERSION   = '4.3.1';
 const SHEET_LOGS    = 'Live_Device_Logs';
 const SHEET_SUMMARY = 'Daily_Solar_Summary';
 const SHEET_CONFIG  = 'System_Config';

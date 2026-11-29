@@ -1,7 +1,7 @@
 /*************************************************************
  *  PC311_W_TY — SOLAR & GRID COMMAND CENTER
  *  Add-on file : Tuya.gs   (energy meter connector)
- *  Version     : 4.3.0
+ *  Version     : 4.3.1
  *
  *  Pulls live readings straight from the smart energy meter's
  *  cloud account and feeds them into the same daily row the
@@ -17,7 +17,7 @@
  *  safe to share or publish.
  *************************************************************/
 
-const METER_VERSION = '4.3.0';
+const METER_VERSION = '4.3.1';
 const MP = {                       // property keys
   base:   'TUYA_BASE',
   id:     'TUYA_ACCESS_ID',
@@ -88,14 +88,39 @@ function swapMeterCircuits() {
       ' and the grid from ' + ((map.fields.importKwh && map.fields.importKwh.code) || 'no point') + '.\n\n' +
       'Run "Pull Reading Now" to take a fresh baseline.', ui.ButtonSet.OK);
   } catch (err) {
+    if (isAuthError_(err)) throw err;   // let the permission prompt appear
     ui.alert('Could not re-read the meter', String(err && err.message || err), ui.ButtonSet.OK);
   }
+}
+
+/* ------------------------------------------------------------
+ *  ONE TIME PERMISSION
+ *  Reaching an outside service needs a permission that is only
+ *  asked for the first time the script actually tries it. Run
+ *  this function once from the script editor and approve the
+ *  prompt; after that every menu item below works.
+ * ---------------------------------------------------------- */
+function authorizeMeterAccess() {
+  const res = UrlFetchApp.fetch('https://openapi.tuyain.com/v1.0/token?grant_type=1',
+    { muteHttpExceptions: true, method: 'get' });
+  const msg = 'Permission granted. The meter service answered with code ' +
+              res.getResponseCode() + '. You can go back to the sheet and use the menu.';
+  console.log(msg);
+  return msg;
+}
+
+/* An authorization problem must never be swallowed by a friendly
+   message, because that hides the prompt the user needs to see. */
+function isAuthError_(err) {
+  const m = String((err && err.message) || err).toLowerCase();
+  return m.indexOf('permission') > -1 || m.indexOf('authoriz') > -1 || m.indexOf('urlfetchapp') > -1;
 }
 
 function addMeterMenuItems_(menu) {
   return menu
     .addSeparator()
     .addItem('Connect Energy Meter', 'connectMeter')
+    .addItem('Grant Outside Access (run once)', 'authorizeMeterAccess')
     .addItem('Show Meter Data Points', 'showMeterDataPoints')
     .addItem('Pull Reading Now', 'pullMeterNow')
     .addItem('Swap Solar / Grid Circuits', 'swapMeterCircuits')
@@ -153,6 +178,7 @@ function connectMeter() {
          : 'None of the reported points were recognised. Run "Show Meter Data Points" and share that list so the mapping can be set by hand.'),
       ui.ButtonSet.OK);
   } catch (err) {
+    if (isAuthError_(err)) throw err;   // let the permission prompt appear
     ui.alert('Could not reach the meter', String(err && err.message || err), ui.ButtonSet.OK);
   }
 }
@@ -319,6 +345,7 @@ function showMeterDataPoints() {
       status.length + ' point(s) read from the meter and written to the Meter_Points sheet.\n\n' +
       'Recognised: ' + (Object.keys(map.fields).join(', ') || '(none)'), ui.ButtonSet.OK);
   } catch (err) {
+    if (isAuthError_(err)) throw err;   // let the permission prompt appear
     ui.alert('Could not read the meter', String(err && err.message || err), ui.ButtonSet.OK);
   }
 }
