@@ -73,7 +73,7 @@ label{display:block;font-size:10.5px;color:var(--mut);margin-bottom:5px;font-wei
 
 /* ---------- flow diagram ---------- */
 .flowcard{padding:6px 10px 2px}
-#flow{width:100%;height:auto;display:block;max-height:230px}
+#flow{width:100%;height:auto;display:block;max-height:440px}
 .fl-label{font-size:11px;fill:var(--mut);font-weight:700}
 .fl-val{font-size:16px;font-weight:800}
 .fl-node{fill:var(--panel2);stroke:var(--line2)}
@@ -150,7 +150,7 @@ canvas{cursor:pointer}
       </div>
     </div>
     <div class="row">
-      <span class="chip" id="chVer">v4.3.2</span>
+      <span class="chip" id="chVer">v4.5.0</span>
       <span class="chip" id="chPhase"><span class="dot"></span>—</span>
       <span class="chip ok" id="chLink"><span class="dot"></span>LIVE</span>
       <span class="clock" id="clock">--:--:--</span>
@@ -203,14 +203,14 @@ canvas{cursor:pointer}
   <!-- ============ ENERGY FLOW ============ -->
   <div class="card flowcard mb">
     <div class="spread" style="padding:10px 6px 0">
-      <div class="sec-title">Live Energy Flow</div>
+      <div class="sec-title">System Diagram — Live Energy Flow</div>
       <div class="legend">
         <span><i style="background:var(--solar)"></i>Solar</span>
         <span><i style="background:var(--load)"></i>Home Load</span>
         <span><i style="background:var(--grid)"></i>Grid <span class="dim">(green while exporting)</span></span>
       </div>
     </div>
-    <svg id="flow" viewBox="0 0 900 210" preserveAspectRatio="xMidYMid meet"></svg>
+    <svg id="flow" viewBox="0 0 1000 440" preserveAspectRatio="xMidYMid meet"></svg>
   </div>
 
   <!-- ============ KPI ============ -->
@@ -341,7 +341,7 @@ canvas{cursor:pointer}
   </div>
 
   <div class="t-xs dim" style="text-align:center;padding:6px 0 18px">
-    PC311_W_TY Solar &amp; Grid Command Center · Build <span id="footVer">4.3.2</span> · <span id="footPlant">—</span>
+    PC311_W_TY Solar &amp; Grid Command Center · Build <span id="footVer">4.5.0</span> · <span id="footPlant">—</span>
   </div>
 </div>
 
@@ -379,7 +379,7 @@ canvas{cursor:pointer}
  * PC311_W_TY — Solar & Grid Command Center  |  Front end
  * Build 4.0.0
  *************************************************************/
-const BUILD = '4.3.2';
+const BUILD = '4.5.0';
 
 const S = {
   cfg: null,
@@ -540,7 +540,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
 function applyFallbackConfig() {
   S.cfg = { version: BUILD, deviceId: 'PC311_W_TY', plantName: 'Rooftop Plant', consumerNo: '', applicationNo: '',
-    location: '', utility: '', capacityKwp: 7, importRate: 6.5, exportRate: 6.5, currency: '₹', currencyCode: 'INR',
+    location: '', utility: '', inverter1: 'Inverter 1', inverter2: 'Inverter 2', capacityKwp: 7, importRate: 6.5, exportRate: 6.5, currency: '₹', currencyCode: 'INR',
     subsidy: 0, dayStart: 6, dayEnd: 18, chartRefreshSec: 5, cloudSyncSec: 60, baseSolarW: 1450, baseLoadW: 1180,
     co2Factor: 0.82, historyDays: 30, raw: {} };
   S.totals = { days: 0, importKwh: 0, exportKwh: 0, solarKwh: 0, consumptionKwh: 0, selfUseKwh: 0, savings: 0,
@@ -809,55 +809,120 @@ function paintAll(light) {
   if (!light) { paintHist(); renderTable(); }
 }
 
-/* ---------- animated flow ---------- */
+/* ------------------------------------------------------------
+ *  SINGLE LINE DIAGRAM OF THE ACTUAL INSTALLATION
+ *  array -> two inverters -> clamp -> meter -> grid, with the
+ *  house tapped off the same point the inverters feed.
+ * ---------------------------------------------------------- */
 function drawFlow(solarW, loadW) {
-  solarW = solarW || 0; loadW = loadW || 0;
-  const selfUse = Math.min(solarW, loadW);
-  const grid = loadW - solarW;
+  solarW = Math.max(0, Math.round(solarW || 0));
+  loadW  = Math.max(0, Math.round(loadW || 0));
+  const grid      = loadW - solarW;             // positive while drawing in
   const importing = grid > 0;
+  const selfUse   = Math.min(solarW, loadW);
+
   const cS = css('--solar'), cL = css('--load'), cG = css('--grid'), cOK = css('--good');
-  const mut = css('--mut'), txt = css('--txt'), nodeF = css('--panel2'), nodeS = css('--line2');
-  const gridCol = importing ? cG : cOK;   // grid keeps its own colour; green only while exporting
+  const mut = css('--mut'), txt = css('--txt');
+  const fill = css('--panel2'), line = css('--line2');
+  const gridCol = importing ? cG : cOK;
 
-  const node = (x, y, w, h, col, icon, label, val, vcol) => `
-    <g>
-      <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="16" fill="${nodeF}" stroke="${nodeS}" stroke-width="1.5"/>
-      <rect x="${x}" y="${y}" width="${w}" height="4" rx="2" fill="${col}"/>
-      <text x="${x + w / 2}" y="${y + 36}" text-anchor="middle" font-size="24">${icon}</text>
-      <text x="${x + w / 2}" y="${y + 60}" text-anchor="middle" class="fl-label" fill="${mut}">${label}</text>
-      <text x="${x + w / 2}" y="${y + 88}" text-anchor="middle" class="fl-val" fill="${vcol || txt}">${val}</text>
-    </g>`;
+  const cfg  = S.cfg || {};
+  const inv1 = cfg.inverter1 || 'Inverter 1';
+  const inv2 = cfg.inverter2 || 'Inverter 2';
+  const cap  = cfg.capacityKwp || 0;
+  const dev  = cfg.deviceId || '';
+  const w    = function (n) { return Number(n).toLocaleString(); };
 
-  const pipe = (x1, x2, y, col, active, speed, label) => {
-    const mid = (x1 + x2) / 2;
-    let dots = '';
+  /* a run of cable: faint track, coloured core, travelling charge */
+  const run = function (d, col, active, speed, dots) {
+    let moving = '';
     if (active) {
-      for (let i = 0; i < 4; i++) {
-        dots += `<circle r="4.5" fill="${col}">
-          <animateMotion dur="${speed}s" repeatCount="indefinite" begin="${(i * speed / 4).toFixed(2)}s"
-            path="M ${x1} ${y} L ${x2} ${y}"/>
-          <animate attributeName="opacity" values="0;1;1;0" dur="${speed}s" repeatCount="indefinite" begin="${(i * speed / 4).toFixed(2)}s"/>
-        </circle>`;
+      const n = dots || 3;
+      for (let i = 0; i < n; i++) {
+        const begin = (i * speed / n).toFixed(2);
+        moving += '<circle r="4.2" fill="' + col + '">' +
+          '<animateMotion dur="' + speed + 's" repeatCount="indefinite" begin="' + begin + 's" path="' + d + '"/>' +
+          '<animate attributeName="opacity" values="0;1;1;0" dur="' + speed + 's" repeatCount="indefinite" begin="' + begin + 's"/>' +
+          '</circle>';
       }
     }
-    return `<g>
-      <line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="${nodeS}" stroke-width="7" stroke-linecap="round"/>
-      <line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="${col}" stroke-width="2.5" stroke-linecap="round" opacity="${active ? .95 : .22}" stroke-dasharray="${active ? '0' : '6 7'}"/>
-      ${dots}
-      <text x="${mid}" y="${y - 14}" text-anchor="middle" font-size="11" font-weight="700" fill="${active ? col : mut}">${label}</text>
-    </g>`;
+    return '<path d="' + d + '" fill="none" stroke="' + line + '" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>' +
+           '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"' +
+           ' opacity="' + (active ? 0.95 : 0.2) + '"' + (active ? '' : ' stroke-dasharray="6 7"') + '/>' + moving;
   };
 
-  const sp = w => clamp(3.2 - (w / 2600) * 2.1, 0.9, 3.2);
+  const box = function (x, y, bw, bh, col, title, sub, value, vcol) {
+    return '<g>' +
+      '<rect x="' + x + '" y="' + y + '" width="' + bw + '" height="' + bh + '" rx="13" fill="' + fill + '" stroke="' + line + '" stroke-width="1.5"/>' +
+      '<rect x="' + x + '" y="' + y + '" width="' + bw + '" height="3.5" rx="2" fill="' + col + '"/>' +
+      '<text x="' + (x + bw / 2) + '" y="' + (y + 24) + '" text-anchor="middle" font-size="11" font-weight="800" fill="' + mut + '" letter-spacing="0.6">' + title + '</text>' +
+      (sub ? '<text x="' + (x + bw / 2) + '" y="' + (y + 40) + '" text-anchor="middle" font-size="9.5" fill="' + mut + '" opacity="0.8">' + sub + '</text>' : '') +
+      (value ? '<text x="' + (x + bw / 2) + '" y="' + (y + bh - 14) + '" text-anchor="middle" font-size="16" font-weight="800" fill="' + (vcol || txt) + '">' + value + '</text>' : '') +
+      '</g>';
+  };
 
-  $('flow').innerHTML =
-    node(40, 55, 190, 110, cS, '☀️', 'SOLAR ARRAY', solarW.toLocaleString() + ' W', cS) +
-    node(355, 55, 190, 110, cL, '🏠', 'HOME LOAD', loadW.toLocaleString() + ' W', cL) +
-    node(670, 55, 190, 110, gridCol, '🔌', 'GRID', (grid >= 0 ? '+' : '') + grid.toLocaleString() + ' W', gridCol) +
-    pipe(230, 355, 110, cS, selfUse > 0, sp(selfUse), selfUse > 0 ? selfUse.toLocaleString() + ' W to home' : 'no solar') +
-    (importing
-      ? pipe(670, 545, 110, cG, grid > 0, sp(grid), grid.toLocaleString() + ' W from grid')
-      : pipe(545, 670, 110, cOK, grid < 0, sp(-grid), Math.abs(grid).toLocaleString() + ' W exported'));
+  const tag = function (x, y, text, col, anchor) {
+    return '<text x="' + x + '" y="' + y + '" text-anchor="' + (anchor || 'middle') + '" font-size="10.5" font-weight="700" fill="' + col + '">' + text + '</text>';
+  };
+
+  const sp = function (power) {
+    const v = Math.abs(power);
+    return Math.max(0.9, Math.min(3.4, 3.4 - (v / 2600) * 2.2)).toFixed(2);
+  };
+
+  const lit = solarW > 0;
+
+  /* ---- sun ---- */
+  let svg = '<g opacity="' + (lit ? 1 : 0.35) + '">' +
+    '<circle cx="128" cy="56" r="20" fill="' + cS + '" opacity="' + (lit ? 0.9 : 0.4) + '"/>';
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4;
+    svg += '<line x1="' + (128 + Math.cos(a) * 27) + '" y1="' + (56 + Math.sin(a) * 27) + '"' +
+           ' x2="' + (128 + Math.cos(a) * 35) + '" y2="' + (56 + Math.sin(a) * 35) + '"' +
+           ' stroke="' + cS + '" stroke-width="2.5" stroke-linecap="round" opacity="' + (lit ? 0.75 : 0.3) + '"/>';
+  }
+  svg += '</g>' + tag(128, 110, lit ? 'DAYLIGHT' : 'NO SUN', lit ? cS : mut);
+
+  /* ---- array ---- */
+  svg += tag(500, 15, 'SOLAR ARRAY · ' + cap + ' kWp', mut);
+  svg += '<g><rect x="380" y="24" width="240" height="74" rx="9" fill="' + fill + '" stroke="' + line + '" stroke-width="1.5"/>';
+  for (let i = 0; i < 4; i++) {
+    svg += '<rect x="' + (388 + i * 58) + '" y="32" width="50" height="58" rx="3" fill="' + cS + '" opacity="' + (lit ? 0.85 : 0.22) + '"/>' +
+           '<line x1="' + (388 + i * 58) + '" y1="61" x2="' + (438 + i * 58) + '" y2="61" stroke="' + fill + '" stroke-width="2"/>';
+  }
+  svg += '</g>';
+
+  /* ---- array down to each inverter ---- */
+  svg += run('M 410 98 L 410 150', cS, lit, sp(solarW / 2), 2);
+  svg += run('M 590 98 L 590 150', cS, lit, sp(solarW / 2), 2);
+
+  /* ---- the two inverters ---- */
+  svg += box(350, 150, 120, 66, cS, 'INVERTER 1', inv1, '', cS);
+  svg += box(530, 150, 120, 66, cS, 'INVERTER 2', inv2, '', cS);
+
+  /* ---- both inverters join, then through the clamp ---- */
+  svg += run('M 410 216 L 410 246 L 500 246 L 500 262', cS, lit, sp(solarW), 3);
+  svg += run('M 590 216 L 590 246 L 500 246 L 500 262', cS, lit, sp(solarW), 3);
+  svg += box(420, 262, 160, 74, cS, 'CT CLAMP', 'circuit 2 · solar side', w(solarW) + ' W', cS);
+
+  /* ---- clamp down to the point the house and the grid share ---- */
+  svg += run('M 500 336 L 500 378', cS, lit, sp(solarW), 3);
+  svg += '<circle cx="500" cy="378" r="6" fill="' + (lit ? cS : line) + '"/>';
+  svg += tag(500, 404, lit ? w(selfUse) + ' W used at home' : 'no solar now', lit ? cS : mut);
+
+  /* ---- house ---- */
+  svg += run('M 500 378 L 270 378', cL, loadW > 0, sp(loadW), 3);
+  svg += tag(385, 366, w(loadW) + ' W', cL);
+  svg += box(90, 338, 180, 80, cL, 'HOME', 'consumption', w(loadW) + ' W', cL);
+
+  /* ---- meter and grid ---- */
+  svg += run(importing ? 'M 620 378 L 500 378' : 'M 500 378 L 620 378', gridCol, grid !== 0, sp(grid), 2);
+  svg += box(620, 341, 160, 74, gridCol, 'ENERGY METER', 'circuit 1 · grid side', dev, gridCol);
+  svg += run(importing ? 'M 840 378 L 780 378' : 'M 780 378 L 840 378', gridCol, grid !== 0, sp(grid), 2);
+  svg += box(840, 338, 150, 80, gridCol, 'GRID', importing ? 'drawing in' : 'sending out',
+             (grid >= 0 ? '+' : '') + w(grid) + ' W', gridCol);
+
+  document.getElementById('flow').innerHTML = svg;
 }
 
 /* ---------- charts ---------- */
@@ -1162,6 +1227,7 @@ const EDITABLE = [
   ['plant_name', 'Plant Name', 'text'], ['device_id', 'Device ID', 'text'],
   ['consumer_no', 'Consumer Number', 'text'], ['application_no', 'Application Number', 'text'],
   ['utility', 'Utility / DISCOM', 'text'], ['location', 'Location', 'text'],
+  ['inverter_1', 'Inverter 1 Make', 'text'], ['inverter_2', 'Inverter 2 Make', 'text'],
   ['capacity_kwp', 'Capacity (kWp)', 'number'], ['import_rate', 'Import Tariff / kWh', 'number'],
   ['export_rate', 'Export Credit / kWh', 'number'], ['currency_symbol', 'Currency Symbol', 'text'],
   ['subsidy_amount', 'Subsidy Received', 'number'], ['co2_factor', 'CO₂ kg per kWh', 'number'],
