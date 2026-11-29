@@ -1,7 +1,7 @@
 /*************************************************************
  *  PC311_W_TY — SOLAR & GRID COMMAND CENTER
  *  Add-on file : Tuya.gs   (energy meter connector)
- *  Version     : 4.3.1
+ *  Version     : 4.4.0
  *
  *  Pulls live readings straight from the smart energy meter's
  *  cloud account and feeds them into the same daily row the
@@ -17,7 +17,7 @@
  *  safe to share or publish.
  *************************************************************/
 
-const METER_VERSION = '4.3.1';
+const METER_VERSION = '4.4.0';
 const MP = {                       // property keys
   base:   'TUYA_BASE',
   id:     'TUYA_ACCESS_ID',
@@ -60,6 +60,19 @@ const FIELD_CANDIDATES = {
   exportKwh:   ['reserve_energy_circuit_1', 'reverse_energy_circuit_1', 'reverse_energy_total', 'total_reverse_energy'],
   solarKwh:    ['forward_energy_circuit_2', 'produced_energy_total', 'solar_energy_total']
 };
+
+/* If the meter's own model cannot be read, these divisors apply.
+   They follow what this meter actually publishes: energy in
+   hundredths of a kWh, voltage in tenths, current in milliamps,
+   power already in watts and power factor in hundredths. */
+function fallbackDivisor_(code) {
+  const c = String(code).toLowerCase();
+  if (c.indexOf('energy') > -1)  return 100;
+  if (c.indexOf('voltage') > -1) return 10;
+  if (c.indexOf('current') > -1) return 1000;
+  if (c.indexOf('pf') === 0 || c.indexOf('power_factor') > -1) return 100;
+  return 1;
+}
 
 /* Codes that move to the other circuit when the clamps are swapped. */
 const SWAP_PAIRS = [
@@ -256,7 +269,15 @@ function meterGet_(path) {
     if (String(body.code) === '1010' || String(body.code) === '1011') {
       CacheService.getScriptCache().remove('TUYA_TOKEN');
     }
-    throw new Error('Request refused (' + (body.code || res.getResponseCode()) + '): ' + (body.msg || 'no message'));
+    const hint = {
+      '1106': 'The project is not allowed to call this address, or the meter is not linked to it.',
+      '1004': 'The Access Secret does not match the Access ID.',
+      '1010': 'The sign in token expired; try once more.',
+      '2406': 'This meter does not belong to the linked app account.',
+      '28841101': 'The cloud service subscription for this project has run out.'
+    }[String(body.code)] || '';
+    throw new Error('Request refused (' + (body.code || res.getResponseCode()) + '): ' +
+                    (body.msg || 'no message') + (hint ? ' \u2014 ' + hint : ''));
   }
   return body.result;
 }
@@ -265,22 +286,40 @@ function meterGet_(path) {
  *  FIELD MAP — learned from the meter itself
  * ========================================================== */
 
+function readProperties_(c) {
+  const res = meterGet_('/v2.0/cloud/thing/' + c.device + '/shadow/properties');
+  return (res && res.properties) || [];
+}
+
+function readScales_(c) {
+  const scales = {};
+  try {
+    const res = meterGet_('/v2.0/cloud/thing/' + c.device + '/model');
+    const model = JSON.parse((res && res.model) || '{}');
+    (model.services || []).forEach(function (svc) {
+      (svc.properties || []).forEach(function (pr) {
+        let spec = {};
+        try { spec = typeof pr.typeSpec === 'string' ? JSON.parse(pr.typeSpec) : (pr.typeSpec || {}); } catch (e) { spec = {}; }
+        const sc = Number(spec.scale);
+        scales[pr.code] = { divide: isNaN(sc) ? fallbackDivisor_(pr.code) : Math.pow(10, sc) };
+      });
+    });
+  } catch (e) { /* the model is a convenience; the table below covers it */ }
+  return scales;
+}
+
 function buildFieldMap_() {
   const c = meterConfig_();
-  let scales = {};
-  try {
-    const spec = meterGet_('/v1.0/devices/' + c.device + '/specifications');
-    (spec.status || []).forEach(function (s) {
-      let sc = 0;
-      try { sc = Number(JSON.parse(s.values || '{}').scale || 0); } catch (e) { sc = 0; }
-      scales[s.code] = { divide: Math.pow(10, isNaN(sc) ? 0 : sc), type: s.type };
-    });
-  } catch (e) { scales = {}; }
+  const scales = readScales_(c);
+  const props = readProperties_(c);
 
-  const status = meterGet_('/v1.0/devices/' + c.device + '/status') || [];
   const present = {};
   const allCodes = [];
-  status.forEach(function (s) { present[s.code] = s.value; allCodes.push(s.code); });
+  props.forEach(function (p) { present[p.code] = p.value; allCodes.push(p.code); });
+
+  const divisorFor = function (code) {
+    return (scales[code] && scales[code].divide) || fallbackDivisor_(code);
+  };
 
   const swapped = circuitsSwapped_();
   const flip = function (code) {
@@ -297,7 +336,7 @@ function buildFieldMap_() {
     for (let i = 0; i < FIELD_CANDIDATES[field].length; i++) {
       const code = flip(FIELD_CANDIDATES[field][i]);
       if (Object.prototype.hasOwnProperty.call(present, code)) {
-        fields[field] = { code: code, divide: (scales[code] && scales[code].divide) || 1 };
+        fields[field] = { code: code, divide: divisorFor(code) };
         break;
       }
     }
@@ -318,7 +357,7 @@ function showMeterDataPoints() {
   const ui = SpreadsheetApp.getUi();
   try {
     const c = meterConfig_();
-    const status = meterGet_('/v1.0/devices/' + c.device + '/status') || [];
+    const props = readProperties_(c);
     const map = buildFieldMap_();
 
     const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -332,17 +371,17 @@ function showMeterDataPoints() {
     const useFor = {};
     Object.keys(map.fields).forEach(function (f) { useFor[map.fields[f].code] = f; });
 
-    const rows = status.map(function (s) {
-      const f = useFor[s.code] || '';
+    const rows = props.map(function (p) {
+      const f = useFor[p.code] || '';
       const d = f ? map.fields[f].divide : '';
-      const scaled = (f && !isNaN(Number(s.value))) ? Number(s.value) / (d || 1) : '';
-      return [s.code, String(s.value), scaled, f, d];
+      const scaled = (f && !isNaN(Number(p.value))) ? Number(p.value) / (d || 1) : '';
+      return [p.code, String(p.value), scaled, f, d];
     });
     if (rows.length) sh.getRange(2, 1, rows.length, 5).setValues(rows);
     sh.autoResizeColumns(1, 5);
 
     ui.alert('Meter data points',
-      status.length + ' point(s) read from the meter and written to the Meter_Points sheet.\n\n' +
+      props.length + ' point(s) read from the meter and written to the Meter_Points sheet.\n\n' +
       'Recognised: ' + (Object.keys(map.fields).join(', ') || '(none)'), ui.ButtonSet.OK);
   } catch (err) {
     if (isAuthError_(err)) throw err;   // let the permission prompt appear
@@ -357,9 +396,9 @@ function showMeterDataPoints() {
 function readMeter_() {
   const c = meterConfig_();
   const map = fieldMap_();
-  const status = meterGet_('/v1.0/devices/' + c.device + '/status') || [];
+  const props = readProperties_(c);
   const raw = {};
-  status.forEach(function (s) { raw[s.code] = s.value; });
+  props.forEach(function (p) { raw[p.code] = p.value; });
 
   const val = function (field) {
     const f = map.fields[field];
