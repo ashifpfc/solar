@@ -1,7 +1,7 @@
 /*************************************************************
  *  PC311_W_TY — SOLAR & GRID COMMAND CENTER
  *  Add-on file : Tuya.gs   (energy meter connector)
- *  Version     : 4.2.0
+ *  Version     : 4.3.0
  *
  *  Pulls live readings straight from the smart energy meter's
  *  cloud account and feeds them into the same daily row the
@@ -17,14 +17,15 @@
  *  safe to share or publish.
  *************************************************************/
 
-const METER_VERSION = '4.2.0';
+const METER_VERSION = '4.3.0';
 const MP = {                       // property keys
   base:   'TUYA_BASE',
   id:     'TUYA_ACCESS_ID',
   secret: 'TUYA_ACCESS_SECRET',
   device: 'TUYA_DEVICE_ID',
   map:    'TUYA_FIELD_MAP',
-  last:   'TUYA_LAST_TOTALS'
+  last:   'TUYA_LAST_TOTALS',
+  swap:   'TUYA_SWAP_CIRCUITS'
 };
 const METER_REGIONS = {
   '1': { name: 'India (Mumbai)',       url: 'https://openapi.tuyain.com' },
@@ -35,17 +36,61 @@ const METER_REGIONS = {
   '6': { name: 'Western Europe',       url: 'https://openapi-weaz.tuyaeu.com' }
 };
 
-/* Which reported point feeds which figure. The first match wins.
-   Anything the meter actually reports overrides this at setup. */
+/* ------------------------------------------------------------
+ *  WHICH REPORTED POINT FEEDS WHICH FIGURE
+ *
+ *  This meter reports two separate measuring circuits. One sits
+ *  on the grid connection and carries energy both ways; the other
+ *  sits on the inverter and carries generation one way only.
+ *
+ *  Circuit 1 -> grid    (import and export)
+ *  Circuit 2 -> solar   (generation)
+ *
+ *  If the clamps turn out to be the other way round, the menu item
+ *  "Swap Solar / Grid Circuits" flips it without touching any code.
+ *  Single circuit meters fall back to the plain totals.
+ * ---------------------------------------------------------- */
 const FIELD_CANDIDATES = {
-  powerW:     ['cur_power', 'active_power', 'power', 'power_a', 'total_power'],
-  voltageV:   ['cur_voltage', 'voltage', 'voltage_a'],
-  currentA:   ['cur_current', 'current', 'current_a'],
-  powerFactor:['power_factor', 'powerfactor', 'power_factor_a'],
-  importKwh:  ['forward_energy_total', 'total_forward_energy', 'add_ele', 'energy_forward', 'forward_energy'],
-  exportKwh:  ['reverse_energy_total', 'total_reverse_energy', 'energy_reverse', 'reverse_energy'],
-  solarKwh:   ['produced_energy_total', 'solar_energy_total', 'generate_energy_total']
+  gridPowerW:  ['power_circuit_1', 'cur_power', 'active_power', 'power'],
+  solarPowerW: ['power_circuit_2'],
+  voltageV:    ['voltage', 'cur_voltage', 'voltage_a'],
+  currentA:    ['current_total', 'cur_current', 'current', 'current_a'],
+  powerFactor: ['pf_circuit_1', 'power_factor', 'powerfactor'],
+  importKwh:   ['forward_energy_circuit_1', 'forward_energy_total', 'total_forward_energy', 'add_ele'],
+  exportKwh:   ['reserve_energy_circuit_1', 'reverse_energy_circuit_1', 'reverse_energy_total', 'total_reverse_energy'],
+  solarKwh:    ['forward_energy_circuit_2', 'produced_energy_total', 'solar_energy_total']
 };
+
+/* Codes that move to the other circuit when the clamps are swapped. */
+const SWAP_PAIRS = [
+  ['power_circuit_1', 'power_circuit_2'],
+  ['pf_circuit_1', 'pf_circuit_2'],
+  ['forward_energy_circuit_1', 'forward_energy_circuit_2'],
+  ['reserve_energy_circuit_1', 'reserve_energy_circuit_2'],
+  ['reverse_energy_circuit_1', 'reverse_energy_circuit_2']
+];
+
+function circuitsSwapped_() {
+  return PropertiesService.getScriptProperties().getProperty(MP.swap) === 'yes';
+}
+
+function swapMeterCircuits() {
+  const p = PropertiesService.getScriptProperties();
+  const now = !circuitsSwapped_();
+  p.setProperty(MP.swap, now ? 'yes' : 'no');
+  p.deleteProperty(MP.map);
+  p.deleteProperty(MP.last);
+  const ui = SpreadsheetApp.getUi();
+  try {
+    const map = buildFieldMap_();
+    ui.alert('Circuits swapped',
+      'Solar is now read from ' + ((map.fields.solarKwh && map.fields.solarKwh.code) || 'no point') +
+      ' and the grid from ' + ((map.fields.importKwh && map.fields.importKwh.code) || 'no point') + '.\n\n' +
+      'Run "Pull Reading Now" to take a fresh baseline.', ui.ButtonSet.OK);
+  } catch (err) {
+    ui.alert('Could not re-read the meter', String(err && err.message || err), ui.ButtonSet.OK);
+  }
+}
 
 function addMeterMenuItems_(menu) {
   return menu
@@ -53,6 +98,7 @@ function addMeterMenuItems_(menu) {
     .addItem('Connect Energy Meter', 'connectMeter')
     .addItem('Show Meter Data Points', 'showMeterDataPoints')
     .addItem('Pull Reading Now', 'pullMeterNow')
+    .addItem('Swap Solar / Grid Circuits', 'swapMeterCircuits')
     .addItem('Start Auto Pull', 'startAutoPull')
     .addItem('Stop Auto Pull', 'stopAutoPull');
 }
@@ -210,10 +256,20 @@ function buildFieldMap_() {
   const allCodes = [];
   status.forEach(function (s) { present[s.code] = s.value; allCodes.push(s.code); });
 
+  const swapped = circuitsSwapped_();
+  const flip = function (code) {
+    if (!swapped) return code;
+    for (let i = 0; i < SWAP_PAIRS.length; i++) {
+      if (SWAP_PAIRS[i][0] === code) return SWAP_PAIRS[i][1];
+      if (SWAP_PAIRS[i][1] === code) return SWAP_PAIRS[i][0];
+    }
+    return code;
+  };
+
   const fields = {};
   Object.keys(FIELD_CANDIDATES).forEach(function (field) {
     for (let i = 0; i < FIELD_CANDIDATES[field].length; i++) {
-      const code = FIELD_CANDIDATES[field][i];
+      const code = flip(FIELD_CANDIDATES[field][i]);
       if (Object.prototype.hasOwnProperty.call(present, code)) {
         fields[field] = { code: code, divide: (scales[code] && scales[code].divide) || 1 };
         break;
@@ -221,7 +277,7 @@ function buildFieldMap_() {
     }
   });
 
-  const map = { fields: fields, allCodes: allCodes, learnedOn: new Date().toISOString() };
+  const map = { fields: fields, allCodes: allCodes, swapped: swapped, learnedOn: new Date().toISOString() };
   PropertiesService.getScriptProperties().setProperty(MP.map, JSON.stringify(map));
   return map;
 }
@@ -243,7 +299,7 @@ function showMeterDataPoints() {
     let sh = ss.getSheetByName('Meter_Points');
     if (!sh) sh = ss.insertSheet('Meter_Points');
     sh.clear();
-    sh.getRange(1, 1, 1, 4).setValues([['Reported Code', 'Raw Value', 'Used For', 'Divide By']])
+    sh.getRange(1, 1, 1, 5).setValues([['Reported Code', 'Raw Value', 'Scaled Value', 'Used For', 'Divide By']])
       .setFontWeight('bold').setBackground('#0f172a').setFontColor('#e2e8f0');
     sh.setFrozenRows(1);
 
@@ -253,10 +309,11 @@ function showMeterDataPoints() {
     const rows = status.map(function (s) {
       const f = useFor[s.code] || '';
       const d = f ? map.fields[f].divide : '';
-      return [s.code, String(s.value), f, d];
+      const scaled = (f && !isNaN(Number(s.value))) ? Number(s.value) / (d || 1) : '';
+      return [s.code, String(s.value), scaled, f, d];
     });
-    if (rows.length) sh.getRange(2, 1, rows.length, 4).setValues(rows);
-    sh.autoResizeColumns(1, 4);
+    if (rows.length) sh.getRange(2, 1, rows.length, 5).setValues(rows);
+    sh.autoResizeColumns(1, 5);
 
     ui.alert('Meter data points',
       status.length + ' point(s) read from the meter and written to the Meter_Points sheet.\n\n' +
@@ -286,7 +343,8 @@ function readMeter_() {
   };
 
   return {
-    powerW:      val('powerW'),
+    gridPowerW:  val('gridPowerW'),
+    solarPowerW: val('solarPowerW'),
     voltageV:    val('voltageV'),
     currentA:    val('currentA'),
     powerFactor: val('powerFactor'),
@@ -323,11 +381,15 @@ function pullMeterNow() {
     importKwh: m.importKwh, exportKwh: m.exportKwh, solarKwh: m.solarKwh, at: new Date().toISOString()
   }));
 
-  /* A single meter on the grid side reports one signed power value:
-     positive while drawing from the grid, negative while exporting. */
-  const pw = m.powerW === null ? 0 : m.powerW;
-  const loadW  = pw >= 0 ? Math.round(pw) : 0;
-  const solarW = pw < 0 ? Math.round(-pw) : 0;
+  /* The meter reports power as a size without a sign, so the
+     direction of the grid flow is taken from which energy counter
+     moved during this interval: more export than import means the
+     surplus was going out. */
+  const solarW = Math.max(0, Math.round(m.solarPowerW === null ? 0 : m.solarPowerW));
+  const gridMag = Math.max(0, Math.round(m.gridPowerW === null ? 0 : m.gridPowerW));
+  const exporting = addExp > addImp;
+  const gridW = exporting ? -gridMag : gridMag;
+  const loadW = Math.max(0, solarW + gridW);
 
   const out = saveReading({
     device_id: cfg.deviceId,
@@ -344,7 +406,7 @@ function pullMeterNow() {
 
   return {
     status: 'success',
-    pulled: { powerW: pw, voltage: m.voltageV, current: m.currentA },
+    pulled: { solarW: solarW, gridW: gridW, loadW: loadW, voltage: m.voltageV, current: m.currentA },
     added:  { importKwh: addImp, exportKwh: addExp, solarKwh: addGen },
     stored: out
   };
