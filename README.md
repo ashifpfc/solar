@@ -1,6 +1,6 @@
 # PC311_W_TY — Solar & Grid Command Center
 
-Build **4.1.1** · a live monitoring dashboard for a rooftop net-metering solar plant.
+Build **4.2.0** · a live monitoring dashboard for a rooftop net-metering solar plant.
 
 The dashboard shows generation, household consumption, grid import and export,
 self-sufficiency, tariff savings and avoided CO₂ — with an animated energy-flow
@@ -12,6 +12,7 @@ diagram, live power trend, day-by-day register and CSV export.
 |---|---|
 | `Code.gs` | Server side. Builds the workbook, stores readings, serves the dashboard and a small read/write API. |
 | `index.html` | The dashboard itself. Runs hosted or as a static page linked to the backend. |
+| `Tuya.gs` | Optional. Pulls live readings from a smart energy meter's cloud account every few minutes. |
 
 ## Installing the backend
 
@@ -40,6 +41,18 @@ Nothing is hard coded. Tariff, export credit, currency, plant capacity,
 consumer details, daylight window, emission factor and both refresh intervals
 live in the `System_Config` sheet and can be edited from the Settings panel
 inside the dashboard.
+
+## Connecting a smart energy meter
+
+Add `Tuya.gs` as a second script file, reload the spreadsheet, then use the
+menu: **Connect Energy Meter**, **Show Meter Data Points**, **Pull Reading
+Now**, **Start Auto Pull**. Setup asks for the data centre, Access ID, Access
+Secret and device identifier, and keeps them in the script's private property
+store — never in a file, so nothing secret is published here.
+
+The connector reads the meter's own published scaling, so values arrive in
+watts and kWh without hand-tuning. Lifetime counters are converted into the
+per-interval increases the workbook expects.
 
 ## Sending readings from a meter
 

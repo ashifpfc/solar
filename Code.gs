@@ -1,7 +1,7 @@
 /*************************************************************
  *  PC311_W_TY — SOLAR & GRID COMMAND CENTER
  *  Backend : Code.gs
- *  Version : 4.1.1
+ *  Version : 4.2.0
  *  Engine  : Apps Script  +  Spreadsheet  (self-installing)
  *
  *  WHAT THIS FILE DOES
@@ -21,7 +21,7 @@
  *     live figures from this workbook.
  *************************************************************/
 
-const APP_VERSION   = '4.1.1';
+const APP_VERSION   = '4.2.0';
 const SHEET_LOGS    = 'Live_Device_Logs';
 const SHEET_SUMMARY = 'Daily_Solar_Summary';
 const SHEET_CONFIG  = 'System_Config';
@@ -144,12 +144,14 @@ function jsonOut_(obj) {
 }
 
 function onOpen() {
-  SpreadsheetApp.getUi()
+  let menu = SpreadsheetApp.getUi()
     .createMenu('Solar Command Center')
     .addItem('Install / Repair Sheets', 'setupSystem')
     .addItem('Rebuild Daily Summary', 'rebuildDailySummary')
-    .addItem('Clear Live Trend Buffer', 'clearLiveBuffer')
-    .addToUi();
+    .addItem('Clear Live Trend Buffer', 'clearLiveBuffer');
+  /* the meter connector adds its own items when that file is present */
+  if (typeof addMeterMenuItems_ === 'function') menu = addMeterMenuItems_(menu);
+  menu.addToUi();
 }
 
 /* ============================================================
