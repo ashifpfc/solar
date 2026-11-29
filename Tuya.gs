@@ -61,17 +61,21 @@ const FIELD_CANDIDATES = {
   solarKwh:    ['forward_energy_circuit_2', 'produced_energy_total', 'solar_energy_total']
 };
 
-/* If the meter's own model cannot be read, these divisors apply.
-   They follow what this meter actually publishes: energy in
-   hundredths of a kWh, voltage in tenths, current in milliamps,
-   power already in watts and power factor in hundredths. */
-function fallbackDivisor_(code) {
+/* What the meter's raw numbers have to be divided by.
+   These units are read back from the meter itself and checked
+   against its own readings, so they win over whatever the device
+   model declares — that model lists power with a scale the meter
+   does not actually apply, which would turn 1300 W into 1.3 W.
+   A code not listed here falls back to the model. */
+function knownDivisor_(code) {
   const c = String(code).toLowerCase();
-  if (c.indexOf('energy') > -1)  return 100;
-  if (c.indexOf('voltage') > -1) return 10;
-  if (c.indexOf('current') > -1) return 1000;
-  if (c.indexOf('pf') === 0 || c.indexOf('power_factor') > -1) return 100;
-  return 1;
+  if (c.indexOf('pf') === 0 || c.indexOf('power_factor') > -1) return 100;   // hundredths
+  if (c.indexOf('power') > -1) return 1;                                     // already watts
+  if (c.indexOf('energy') > -1) return 100;                                  // hundredths of a kWh
+  if (c.indexOf('voltage') > -1) return 10;                                  // tenths of a volt
+  if (c.indexOf('current') > -1) return 1000;                                // milliamps
+  if (c.indexOf('frequency') > -1) return 1;
+  return null;
 }
 
 /* Codes that move to the other circuit when the clamps are swapped. */
@@ -310,7 +314,7 @@ function readScales_(c) {
         let spec = {};
         try { spec = typeof pr.typeSpec === 'string' ? JSON.parse(pr.typeSpec) : (pr.typeSpec || {}); } catch (e) { spec = {}; }
         const sc = Number(spec.scale);
-        scales[pr.code] = { divide: isNaN(sc) ? fallbackDivisor_(pr.code) : Math.pow(10, sc) };
+        scales[pr.code] = { divide: isNaN(sc) ? 1 : Math.pow(10, sc) };
       });
     });
   } catch (e) { /* the model is a convenience; the table below covers it */ }
@@ -327,7 +331,9 @@ function buildFieldMap_() {
   props.forEach(function (p) { present[p.code] = p.value; allCodes.push(p.code); });
 
   const divisorFor = function (code) {
-    return (scales[code] && scales[code].divide) || fallbackDivisor_(code);
+    const known = knownDivisor_(code);
+    if (known !== null) return known;
+    return (scales[code] && scales[code].divide) || 1;
   };
 
   const swapped = circuitsSwapped_();
@@ -351,14 +357,22 @@ function buildFieldMap_() {
     }
   });
 
-  const map = { fields: fields, allCodes: allCodes, swapped: swapped, learnedOn: new Date().toISOString() };
+  const map = { v: METER_VERSION, fields: fields, allCodes: allCodes, swapped: swapped,
+                learnedOn: new Date().toISOString() };
   PropertiesService.getScriptProperties().setProperty(MP.map, JSON.stringify(map));
   return map;
 }
 
+/* A map saved by an older build may carry units that were since
+   corrected, so it is rebuilt rather than trusted. */
 function fieldMap_() {
   const raw = PropertiesService.getScriptProperties().getProperty(MP.map);
-  if (raw) { try { return JSON.parse(raw); } catch (e) {} }
+  if (raw) {
+    try {
+      const m = JSON.parse(raw);
+      if (m && m.v === METER_VERSION && m.fields) return m;
+    } catch (e) { /* fall through and rebuild */ }
+  }
   return buildFieldMap_();
 }
 
