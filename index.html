@@ -150,7 +150,7 @@ canvas{cursor:pointer}
       </div>
     </div>
     <div class="row">
-      <span class="chip" id="chVer">v4.5.1</span>
+      <span class="chip" id="chVer">v4.5.2</span>
       <span class="chip" id="chPhase"><span class="dot"></span>—</span>
       <span class="chip ok" id="chLink"><span class="dot"></span>LIVE</span>
       <span class="clock" id="clock">--:--:--</span>
@@ -341,7 +341,7 @@ canvas{cursor:pointer}
   </div>
 
   <div class="t-xs dim" style="text-align:center;padding:6px 0 18px">
-    PC311_W_TY Solar &amp; Grid Command Center · Build <span id="footVer">4.5.1</span> · <span id="footPlant">—</span>
+    PC311_W_TY Solar &amp; Grid Command Center · Build <span id="footVer">4.5.2</span> · <span id="footPlant">—</span>
   </div>
 </div>
 
@@ -379,7 +379,7 @@ canvas{cursor:pointer}
  * PC311_W_TY — Solar & Grid Command Center  |  Front end
  * Build 4.0.0
  *************************************************************/
-const BUILD = '4.5.1';
+const BUILD = '4.5.2';
 
 const S = {
   cfg: null,
@@ -540,7 +540,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
 function applyFallbackConfig() {
   S.cfg = { version: BUILD, deviceId: 'PC311_W_TY', plantName: 'Rooftop Plant', consumerNo: '', applicationNo: '',
-    location: '', utility: '', arrayMake: '', inverter1: 'Inverter 1', inverter2: 'Inverter 2', capacityKwp: 7, importRate: 6.5, exportRate: 6.5, currency: '₹', currencyCode: 'INR',
+    location: '', utility: '', arrayMake: '', inverter1: 'Inverter 1', inverter1Kw: 0, inverter2: 'Inverter 2', inverter2Kw: 0, capacityKwp: 7, importRate: 6.5, exportRate: 6.5, currency: '₹', currencyCode: 'INR',
     subsidy: 0, dayStart: 6, dayEnd: 18, chartRefreshSec: 5, cloudSyncSec: 60, baseSolarW: 1450, baseLoadW: 1180,
     co2Factor: 0.82, historyDays: 30, raw: {} };
   S.totals = { days: 0, importKwh: 0, exportKwh: 0, solarKwh: 0, consumptionKwh: 0, selfUseKwh: 0, savings: 0,
@@ -828,8 +828,11 @@ function drawFlow(solarW, loadW) {
 
   const cfg  = S.cfg || {};
   const make = cfg.arrayMake || '';
-  const inv1 = cfg.inverter1 || 'Inverter 1';
-  const inv2 = cfg.inverter2 || 'Inverter 2';
+  const rated = function (name, kw) {
+    return (name || '') + (Number(kw) > 0 ? ' · ' + kw + ' kW' : '');
+  };
+  const inv1 = rated(cfg.inverter1 || 'Inverter 1', cfg.inverter1Kw);
+  const inv2 = rated(cfg.inverter2 || 'Inverter 2', cfg.inverter2Kw);
   const cap  = cfg.capacityKwp || 0;
   const dev  = cfg.deviceId || '';
   const w    = function (n) { return Number(n).toLocaleString(); };
@@ -1228,7 +1231,8 @@ const EDITABLE = [
   ['plant_name', 'Plant Name', 'text'], ['device_id', 'Device ID', 'text'],
   ['consumer_no', 'Consumer Number', 'text'], ['application_no', 'Application Number', 'text'],
   ['utility', 'Utility / DISCOM', 'text'], ['location', 'Location', 'text'],
-  ['array_make', 'Solar Panel Make', 'text'], ['inverter_1', 'Inverter 1 Make', 'text'], ['inverter_2', 'Inverter 2 Make', 'text'],
+  ['array_make', 'Solar Panel Make', 'text'], ['inverter_1', 'Inverter 1 Make', 'text'], ['inverter_1_kw', 'Inverter 1 kW', 'number'],
+  ['inverter_2', 'Inverter 2 Make', 'text'], ['inverter_2_kw', 'Inverter 2 kW', 'number'],
   ['capacity_kwp', 'Capacity (kWp)', 'number'], ['import_rate', 'Import Tariff / kWh', 'number'],
   ['export_rate', 'Export Credit / kWh', 'number'], ['currency_symbol', 'Currency Symbol', 'text'],
   ['subsidy_amount', 'Subsidy Received', 'number'], ['co2_factor', 'CO₂ kg per kWh', 'number'],

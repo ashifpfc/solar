@@ -1,7 +1,7 @@
 /*************************************************************
  *  PC311_W_TY — SOLAR & GRID COMMAND CENTER
  *  Backend : Code.gs
- *  Version : 4.5.1
+ *  Version : 4.5.2
  *  Engine  : Apps Script  +  Spreadsheet  (self-installing)
  *
  *  WHAT THIS FILE DOES
@@ -21,7 +21,7 @@
  *     live figures from this workbook.
  *************************************************************/
 
-const APP_VERSION   = '4.5.1';
+const APP_VERSION   = '4.5.2';
 const SHEET_LOGS    = 'Live_Device_Logs';
 const SHEET_SUMMARY = 'Daily_Solar_Summary';
 const SHEET_CONFIG  = 'System_Config';
@@ -68,7 +68,9 @@ const DEFAULT_CONFIG = [
   ['utility',          'Utility / DISCOM',            'MVVNL',                'Distribution company'],
   ['array_make',       'Solar Panel Make',            'Polycab',              'Make of the PV modules, shown on the diagram'],
   ['inverter_1',       'Inverter 1 Make',             'Tata',                 'Make of the first inverter, shown on the diagram'],
+  ['inverter_1_kw',    'Inverter 1 Rating (kW)',      '3.5',                  'AC rating of the first inverter'],
   ['inverter_2',       'Inverter 2 Make',             'Polycab',              'Make of the second inverter, shown on the diagram'],
+  ['inverter_2_kw',    'Inverter 2 Rating (kW)',      '3.5',                  'AC rating of the second inverter'],
   ['capacity_kwp',     'Solar Capacity (kWp)',        '7.0',                  'Installed DC array capacity'],
   ['import_rate',      'Import Tariff (per kWh)',     '6.50',                 'Cost of one unit bought from grid'],
   ['export_rate',      'Export Credit (per kWh)',     '6.50',                 'Credit for one unit sent to grid'],
@@ -257,7 +259,9 @@ function getConfig() {
     utility:        val('utility', ''),
     arrayMake:      val('array_make', ''),
     inverter1:      val('inverter_1', 'Inverter 1'),
+    inverter1Kw:    n('inverter_1_kw', 0),
     inverter2:      val('inverter_2', 'Inverter 2'),
+    inverter2Kw:    n('inverter_2_kw', 0),
     capacityKwp:    n('capacity_kwp', 7),
     importRate:     n('import_rate', 6.5),
     exportRate:     n('export_rate', 6.5),
