@@ -150,7 +150,7 @@ canvas{cursor:pointer}
       </div>
     </div>
     <div class="row">
-      <span class="chip" id="chVer">v4.5.2</span>
+      <span class="chip" id="chVer">v4.6.0</span>
       <span class="chip" id="chPhase"><span class="dot"></span>—</span>
       <span class="chip ok" id="chLink"><span class="dot"></span>LIVE</span>
       <span class="clock" id="clock">--:--:--</span>
@@ -341,7 +341,7 @@ canvas{cursor:pointer}
   </div>
 
   <div class="t-xs dim" style="text-align:center;padding:6px 0 18px">
-    PC311_W_TY Solar &amp; Grid Command Center · Build <span id="footVer">4.5.2</span> · <span id="footPlant">—</span>
+    PC311_W_TY Solar &amp; Grid Command Center · Build <span id="footVer">4.6.0</span> · <span id="footPlant">—</span>
   </div>
 </div>
 
@@ -379,13 +379,14 @@ canvas{cursor:pointer}
  * PC311_W_TY — Solar & Grid Command Center  |  Front end
  * Build 4.0.0
  *************************************************************/
-const BUILD = '4.5.2';
+const BUILD = '4.6.0';
 
 const S = {
   cfg: null,
   today: null,
   days: [],
   totals: null,
+  inverter: null,
   trend: [],
   range: 7,
   liveOn: true,
@@ -573,6 +574,7 @@ function refreshFromCloud(first) {
       S.days = st.days || [];
       S.today = st.today;
       S.totals = st.totals;
+      S.inverter = st.inverter || null;
       if (st.liveBuffer && st.liveBuffer.length && !S.trend.length) {
         S.trend = st.liveBuffer.map(p => ({ time: p.time, solarW: p.solarW, loadW: p.loadW, voltage: p.voltage, delta: 0 }));
       }
@@ -901,12 +903,15 @@ function drawFlow(solarW, loadW) {
   svg += run('M 590 98 L 590 150', cS, lit, sp(solarW / 2), 2);
 
   /* ---- the two inverters ---- */
-  svg += box(350, 150, 120, 66, cS, 'INVERTER 1', inv1, '', cS);
-  svg += box(530, 150, 120, 66, cS, 'INVERTER 2', inv2, '', cS);
+  const iv = S.inverter;
+  const ivW = iv ? w(Math.max(0, Math.round(iv.acPowerW))) + ' W' : '';
+  svg += box(350, 150, 120, (iv ? 84 : 66), cS, 'INVERTER 1', inv1, ivW, cS);
+  svg += box(530, 150, 120, (iv ? 84 : 66), cS, 'INVERTER 2', inv2, iv ? 'not metered' : '', mut);
 
   /* ---- both inverters join, then through the clamp ---- */
-  svg += run('M 410 216 L 410 246 L 500 246 L 500 262', cS, lit, sp(solarW), 3);
-  svg += run('M 590 216 L 590 246 L 500 246 L 500 262', cS, lit, sp(solarW), 3);
+  const invBottom = iv ? 234 : 216;
+  svg += run('M 410 ' + invBottom + ' L 410 248 L 500 248 L 500 262', cS, lit, sp(solarW), 3);
+  svg += run('M 590 ' + invBottom + ' L 590 248 L 500 248 L 500 262', cS, lit, sp(solarW), 3);
   svg += box(420, 262, 160, 74, cS, 'CT CLAMP', 'circuit 2 · solar side', w(solarW) + ' W', cS);
 
   /* ---- clamp down to the point the house and the grid share ---- */

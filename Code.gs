@@ -1,7 +1,7 @@
 /*************************************************************
  *  PC311_W_TY — SOLAR & GRID COMMAND CENTER
  *  Backend : Code.gs
- *  Version : 4.5.2
+ *  Version : 4.6.0
  *  Engine  : Apps Script  +  Spreadsheet  (self-installing)
  *
  *  WHAT THIS FILE DOES
@@ -21,7 +21,7 @@
  *     live figures from this workbook.
  *************************************************************/
 
-const APP_VERSION   = '4.5.2';
+const APP_VERSION   = '4.6.0';
 const SHEET_LOGS    = 'Live_Device_Logs';
 const SHEET_SUMMARY = 'Daily_Solar_Summary';
 const SHEET_CONFIG  = 'System_Config';
@@ -156,6 +156,7 @@ function onOpen() {
     .addItem('Clear Live Trend Buffer', 'clearLiveBuffer');
   /* the meter connector adds its own items when that file is present */
   if (typeof addMeterMenuItems_ === 'function') menu = addMeterMenuItems_(menu);
+  if (typeof addSolaxMenuItems_ === 'function') menu = addSolaxMenuItems_(menu);
   menu.addToUi();
 }
 
@@ -591,6 +592,7 @@ function getCompleteDashboardState() {
     today: today,
     days: days,
     totals: totals,
+    inverter: (typeof getSolaxSnapshot === 'function') ? getSolaxSnapshot() : null,
     liveBuffer: getLiveBuffer_()
   };
 }
