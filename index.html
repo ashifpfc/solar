@@ -4,6 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5" />
 <title>PC311_W_TY — Solar &amp; Grid Command Center</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Crect%20width%3D%2232%22%20height%3D%2232%22%20rx%3D%227%22%20fill%3D%22%230b1120%22%2F%3E%3Ccircle%20cx%3D%2216%22%20cy%3D%2216%22%20r%3D%226%22%20fill%3D%22%23fbbf24%22%2F%3E%3Cg%20stroke%3D%22%23fbbf24%22%20stroke-width%3D%222.4%22%20stroke-linecap%3D%22round%22%3E%3Cpath%20d%3D%22M16%203v3M16%2026v3M3%2016h3M26%2016h3M6.8%206.8l2.1%202.1M23.1%2023.1l2.1%202.1M25.2%206.8l-2.1%202.1M8.9%2023.1l-2.1%202.1%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" />
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <style>
 :root{
@@ -147,7 +148,10 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
 .cardbar button:disabled{opacity:.35;cursor:default}
 @media(max-width:900px){.cardbar .wbtn{display:none}}
 .kgrid > .cardbar{grid-column:1/-1}
-.sec-title{font-size:13.5px;font-weight:800;letter-spacing:.3px}
+.sec-title{font-size:13.5px;font-weight:800;letter-spacing:.3px;display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.ic{font-size:15px;line-height:1;display:inline-block;filter:saturate(.9)}
+.kpi .lab .ic{font-size:12.5px;margin-right:5px;vertical-align:-1px}
+.cardbar .nm .ic{margin-right:5px;font-size:12px}
 .legend{display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:var(--mut)}
 .legend i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px}
 </style>
@@ -169,7 +173,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
       </div>
     </div>
     <div class="row">
-      <span class="chip" id="chVer">v4.7.0</span>
+      <span class="chip" id="chVer">v4.8.0</span>
       <span class="chip" id="chPhase"><span class="dot"></span>—</span>
       <span class="chip ok" id="chLink"><span class="dot"></span>LIVE</span>
       <span class="clock" id="clock">--:--:--</span>
@@ -189,6 +193,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
 
   <!-- ============ CONTROL STRIP ============ -->
   <div class="card pad" data-card="controls" data-title="Sync Controls">
+    <div class="sec-title" style="margin-bottom:12px"><span class="ic">↻</span>Sync Controls</div>
     <div class="spread">
       <div class="row">
         <div style="min-width:142px">
@@ -226,7 +231,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
   <!-- ============ ENERGY FLOW ============ -->
   <div class="card flowcard" data-card="flow" data-title="System Diagram">
     <div class="spread" style="padding:10px 6px 0">
-      <div class="sec-title">System Diagram — Live Energy Flow</div>
+      <div class="sec-title"><span class="ic">☀️</span>System Diagram — Live Energy Flow</div>
       <div class="legend">
         <span><i style="background:var(--solar)"></i>Solar</span>
         <span><i style="background:var(--load)"></i>Home Load</span>
@@ -239,28 +244,28 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
   <!-- ============ KPI ============ -->
   <div class="kgrid" data-card="kpi" data-title="Headline Figures">
     <div class="card kpi" style="--acc:var(--solar)" onclick="inspect('solar')">
-      <div class="lab">Solar Generation</div>
+      <div class="lab"><span class="ic">☀️</span>Solar Generation</div>
       <div class="val" style="color:var(--solar)" id="kSolar">0 W</div>
       <div class="sub" id="kSolarSub">Today 0.0000 kWh</div>
       <div class="bar"><i id="kSolarBar" style="width:0%;background:var(--solar)"></i></div>
       <div class="hint">Tap for projections →</div>
     </div>
     <div class="card kpi" style="--acc:var(--load)" onclick="inspect('load')">
-      <div class="lab">Home Consumption</div>
+      <div class="lab"><span class="ic">🏠</span>Home Consumption</div>
       <div class="val" style="color:var(--load)" id="kLoad">0 W</div>
       <div class="sub" id="kLoadSub">Today 0.0000 kWh</div>
       <div class="bar"><i id="kLoadBar" style="width:0%;background:var(--load)"></i></div>
       <div class="hint">Tap for 1h / 24h / 30d →</div>
     </div>
     <div class="card kpi" style="--acc:var(--grid)" onclick="inspect('grid')">
-      <div class="lab">Grid Exchange</div>
+      <div class="lab"><span class="ic">🔌</span>Grid Exchange</div>
       <div class="val" style="color:var(--grid)" id="kGrid">0 W</div>
       <div class="sub" id="kGridSub">Import 0.0000 · Export 0.0000 kWh</div>
       <div class="bar"><i id="kGridBar" style="width:0%;background:var(--grid)"></i></div>
       <div class="hint">Tap for import / export →</div>
     </div>
     <div class="card kpi" style="--acc:var(--good)" onclick="inspect('money')">
-      <div class="lab">Today's Savings</div>
+      <div class="lab"><span class="ic">💰</span>Today's Savings</div>
       <div class="val" style="color:var(--good)" id="kMoney">0.00</div>
       <div class="sub" id="kMoneySub">Net bill 0.00</div>
       <div class="bar"><i id="kSelfBar" style="width:0%;background:var(--good)"></i></div>
@@ -271,7 +276,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
   <!-- ============ TODAY STRIP ============ -->
   <div class="card pad" data-card="today" data-title="Today">
     <div class="spread" style="margin-bottom:12px">
-      <div class="sec-title">Today — <span id="todayDate" class="mut">--</span></div>
+      <div class="sec-title"><span class="ic">📅</span>Today — <span id="todayDate" class="mut">--</span></div>
       <div class="t-xs mut" id="todayMeta">—</div>
     </div>
     <div class="sgrid">
@@ -287,21 +292,21 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
   <!-- ============ CHARTS ============ -->
   <div class="card pad" data-card="trend" data-title="Live Power Trend">
     <div class="spread" style="margin-bottom:10px">
-      <div class="sec-title">Live Power Trend</div>
+      <div class="sec-title"><span class="ic">📈</span>Live Power Trend</div>
       <div class="t-xs mut" id="trendMeta">—</div>
     </div>
     <canvas id="cTrend" height="128"></canvas>
   </div>
 
   <div class="card pad" data-card="mix" data-title="Today's Energy Mix">
-    <div class="sec-title" style="margin-bottom:10px">Today's Energy Mix</div>
+    <div class="sec-title" style="margin-bottom:10px"><span class="ic">⚡</span>Today's Energy Mix</div>
     <canvas id="cMix" height="190"></canvas>
     <div class="t-xs mut" style="margin-top:10px;line-height:1.6" id="mixNote">Waiting for data…</div>
   </div>
 
   <div class="card pad" data-card="history" data-title="Daily History">
     <div class="spread" style="margin-bottom:10px">
-      <div class="sec-title">Daily History</div>
+      <div class="sec-title"><span class="ic">📊</span>Daily History</div>
       <div class="row">
         <button class="btn sm on" id="hb-7"  onclick="setRange(7)">7 Days</button>
         <button class="btn sm" id="hb-14" onclick="setRange(14)">14 Days</button>
@@ -314,7 +319,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
 
   <!-- ============ LIFETIME ============ -->
   <div class="card pad" data-card="lifetime" data-title="Lifetime Performance">
-    <div class="sec-title" style="margin-bottom:12px">Lifetime Performance</div>
+    <div class="sec-title" style="margin-bottom:12px"><span class="ic">🏆</span>Lifetime Performance</div>
     <div class="sgrid">
       <div class="stat" onclick="inspect('life')"><div class="l">Days Logged</div><div class="v" id="lDays">0</div></div>
       <div class="stat" onclick="inspect('life')"><div class="l">Solar Generated</div><div class="v" style="color:var(--solar)" id="lGen">0</div><div class="t-xs mut">kWh</div></div>
@@ -329,7 +334,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
 
   <!-- ============ MANUAL ENTRY ============ -->
   <div class="card pad" data-card="entry" data-title="Manual Reading">
-    <div class="sec-title" style="margin-bottom:12px">Manual Reading — adds into the selected day's single row</div>
+    <div class="sec-title" style="margin-bottom:12px"><span class="ic">✏️</span>Manual Reading — adds into the selected day's single row</div>
     <div class="entry">
       <div><label>Date</label><input type="date" id="inDate" /></div>
       <div><label>Add Import (kWh)</label><input type="number" step="0.0001" id="inImp" placeholder="0.000" /></div>
@@ -345,7 +350,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
   <!-- ============ TABLE ============ -->
   <div class="card pad" data-card="table" data-title="Day-by-Day Register">
     <div class="spread" style="margin-bottom:10px">
-      <div class="sec-title">Day-by-Day Register</div>
+      <div class="sec-title"><span class="ic">📋</span>Day-by-Day Register</div>
       <div class="row">
         <input id="search" placeholder="Search date…" oninput="renderTable()" style="width:170px" />
         <button class="btn sm" onclick="exportCsv()">⇩ CSV</button>
@@ -365,7 +370,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
   </div><!-- /board -->
 
   <div class="t-xs dim" style="text-align:center;padding:6px 0 18px">
-    PC311_W_TY Solar &amp; Grid Command Center · Build <span id="footVer">4.7.0</span> · <span id="footPlant">—</span>
+    PC311_W_TY Solar &amp; Grid Command Center · Build <span id="footVer">4.8.0</span> · <span id="footPlant">—</span>
   </div>
 </div>
 
@@ -403,7 +408,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
  * PC311_W_TY — Solar & Grid Command Center  |  Front end
  * Build 4.0.0
  *************************************************************/
-const BUILD = '4.7.0';
+const BUILD = '4.8.0';
 
 const S = {
   cfg: null,
@@ -1322,6 +1327,11 @@ const DEFAULT_LAYOUT = [
   { id: 'entry', span: 12 },    { id: 'table', span: 12 }
 ];
 const WIDTHS = [[4, '⅓'], [6, '½'], [8, '⅔'], [12, '1']];
+const CARD_ICONS = {
+  controls: '↻', flow: '☀️', kpi: '⭐', today: '📅',
+  trend: '📈', mix: '⚡', history: '📊', lifetime: '🏆',
+  entry: '✏️', table: '📋'
+};
 let layout = [];
 let arranging = false;
 
@@ -1384,7 +1394,8 @@ function paintCardBars() {
     const bar = document.createElement('div');
     bar.className = 'cardbar';
     bar.innerHTML =
-      '<span class="nm">' + (el.getAttribute('data-title') || it.id) + '</span>' +
+      '<span class="nm">' + (CARD_ICONS[it.id] ? '<span class="ic">' + CARD_ICONS[it.id] + '</span>' : '') +
+        (el.getAttribute('data-title') || it.id) + '</span>' +
       '<button data-act="up"' + (idx === 0 ? ' disabled' : '') + '>↑</button>' +
       '<button data-act="down"' + (idx === layout.length - 1 ? ' disabled' : '') + '>↓</button>' +
       WIDTHS.map(function (wd) {
