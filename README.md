@@ -1,6 +1,6 @@
 # PC311_W_TY — Solar & Grid Command Center
 
-Build **4.6.1** · a live monitoring dashboard for a rooftop net-metering solar plant.
+Build **4.7.0** · a live monitoring dashboard for a rooftop net-metering solar plant.
 
 The dashboard shows generation, household consumption, grid import and export,
 self-sufficiency, tariff savings and avoided CO₂ — with a live single-line
@@ -8,6 +8,11 @@ diagram of the installation (array, both inverters, the measuring clamp, the
 meter, the house and the grid), a power trend, a day-by-day register and CSV
 export. The inverter makes shown on the diagram come from the configuration
 sheet.
+
+Every block on the page is a card. Press **Arrange** to move cards up or
+down, set each one to a third, half, two thirds or the full width, or put
+one away. The arrangement is kept in that browser, so a phone and a desk
+machine can each be laid out to suit them.
 
 ## Files
 
