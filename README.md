@@ -1,6 +1,6 @@
 # PC311_W_TY — Solar & Grid Command Center
 
-Build **4.6.0** · a live monitoring dashboard for a rooftop net-metering solar plant.
+Build **4.6.1** · a live monitoring dashboard for a rooftop net-metering solar plant.
 
 The dashboard shows generation, household consumption, grid import and export,
 self-sufficiency, tariff savings and avoided CO₂ — with a live single-line
@@ -62,14 +62,17 @@ per-interval increases the workbook expects.
 
 ## Connecting an inverter
 
-Add `Solax.gs` as a further script file and reload the spreadsheet, then use
-the menu: **Connect SolaX Inverter**, **Read SolaX Now**, **Start SolaX Auto
-Pull**. Setup asks for the server, the access token from the portal's API
-page, the registration number printed on the communication dongle, and a
-label. The token is kept in the script's private property store.
+Create an application on the maker's developer portal; it issues a Client ID
+and a Client Secret. Add `Solax.gs` as a further script file, reload the
+spreadsheet, then use the menu: **Connect SolaX Inverter**, **Read SolaX
+Now**, **Start SolaX Auto Pull**. Setup asks for the server address shown
+under My Account on that portal, and those two credentials. The secret is
+kept in the script's private property store.
 
-Readings are taken every ten minutes rather than five: the portal limits how
-often it answers and the phone app draws on the same allowance.
+The plant and the inverter are discovered automatically. Readings cover daily
+and lifetime yield, imported and exported energy, rated power, online state
+and any open alarms. This platform reports energy rather than instantaneous
+power, so the diagram shows the day's yield for that inverter.
 
 ## Sending readings from a meter
 

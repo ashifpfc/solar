@@ -150,7 +150,7 @@ canvas{cursor:pointer}
       </div>
     </div>
     <div class="row">
-      <span class="chip" id="chVer">v4.6.0</span>
+      <span class="chip" id="chVer">v4.6.1</span>
       <span class="chip" id="chPhase"><span class="dot"></span>—</span>
       <span class="chip ok" id="chLink"><span class="dot"></span>LIVE</span>
       <span class="clock" id="clock">--:--:--</span>
@@ -341,7 +341,7 @@ canvas{cursor:pointer}
   </div>
 
   <div class="t-xs dim" style="text-align:center;padding:6px 0 18px">
-    PC311_W_TY Solar &amp; Grid Command Center · Build <span id="footVer">4.6.0</span> · <span id="footPlant">—</span>
+    PC311_W_TY Solar &amp; Grid Command Center · Build <span id="footVer">4.6.1</span> · <span id="footPlant">—</span>
   </div>
 </div>
 
@@ -379,7 +379,7 @@ canvas{cursor:pointer}
  * PC311_W_TY — Solar & Grid Command Center  |  Front end
  * Build 4.0.0
  *************************************************************/
-const BUILD = '4.6.0';
+const BUILD = '4.6.1';
 
 const S = {
   cfg: null,
@@ -904,8 +904,13 @@ function drawFlow(solarW, loadW) {
 
   /* ---- the two inverters ---- */
   const iv = S.inverter;
-  const ivW = iv ? w(Math.max(0, Math.round(iv.acPowerW))) + ' W' : '';
-  svg += box(350, 150, 120, (iv ? 84 : 66), cS, 'INVERTER 1', inv1, ivW, cS);
+  /* some platforms report instantaneous power, others only energy */
+  const ivW = !iv ? ''
+    : (typeof iv.acPowerW === 'number')
+      ? w(Math.max(0, Math.round(iv.acPowerW))) + ' W'
+      : Number(iv.yieldToday || 0).toFixed(1) + ' kWh';
+  const ivSub = (iv && typeof iv.acPowerW !== 'number') ? inv1 + ' · today' : inv1;
+  svg += box(350, 150, 120, (iv ? 84 : 66), cS, 'INVERTER 1', ivSub, ivW, cS);
   svg += box(530, 150, 120, (iv ? 84 : 66), cS, 'INVERTER 2', inv2, iv ? 'not metered' : '', mut);
 
   /* ---- both inverters join, then through the clamp ---- */
