@@ -1,7 +1,7 @@
 /*************************************************************
  *  PC311_W_TY — SOLAR & GRID COMMAND CENTER
  *  Backend : Code.gs
- *  Version : 4.5.0
+ *  Version : 4.5.1
  *  Engine  : Apps Script  +  Spreadsheet  (self-installing)
  *
  *  WHAT THIS FILE DOES
@@ -21,7 +21,7 @@
  *     live figures from this workbook.
  *************************************************************/
 
-const APP_VERSION   = '4.5.0';
+const APP_VERSION   = '4.5.1';
 const SHEET_LOGS    = 'Live_Device_Logs';
 const SHEET_SUMMARY = 'Daily_Solar_Summary';
 const SHEET_CONFIG  = 'System_Config';
@@ -66,6 +66,7 @@ const DEFAULT_CONFIG = [
   ['application_no',   'Application Number',          'NP-UPMAV26-12900037',  'Net metering application reference'],
   ['location',         'Location',                    'Lucknow, India',       'Plant site'],
   ['utility',          'Utility / DISCOM',            'MVVNL',                'Distribution company'],
+  ['array_make',       'Solar Panel Make',            'Polycab',              'Make of the PV modules, shown on the diagram'],
   ['inverter_1',       'Inverter 1 Make',             'Tata',                 'Make of the first inverter, shown on the diagram'],
   ['inverter_2',       'Inverter 2 Make',             'Polycab',              'Make of the second inverter, shown on the diagram'],
   ['capacity_kwp',     'Solar Capacity (kWp)',        '7.0',                  'Installed DC array capacity'],
@@ -254,6 +255,7 @@ function getConfig() {
     applicationNo:  val('application_no', ''),
     location:       val('location', ''),
     utility:        val('utility', ''),
+    arrayMake:      val('array_make', ''),
     inverter1:      val('inverter_1', 'Inverter 1'),
     inverter2:      val('inverter_2', 'Inverter 2'),
     capacityKwp:    n('capacity_kwp', 7),

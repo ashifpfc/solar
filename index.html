@@ -150,7 +150,7 @@ canvas{cursor:pointer}
       </div>
     </div>
     <div class="row">
-      <span class="chip" id="chVer">v4.5.0</span>
+      <span class="chip" id="chVer">v4.5.1</span>
       <span class="chip" id="chPhase"><span class="dot"></span>—</span>
       <span class="chip ok" id="chLink"><span class="dot"></span>LIVE</span>
       <span class="clock" id="clock">--:--:--</span>
@@ -341,7 +341,7 @@ canvas{cursor:pointer}
   </div>
 
   <div class="t-xs dim" style="text-align:center;padding:6px 0 18px">
-    PC311_W_TY Solar &amp; Grid Command Center · Build <span id="footVer">4.5.0</span> · <span id="footPlant">—</span>
+    PC311_W_TY Solar &amp; Grid Command Center · Build <span id="footVer">4.5.1</span> · <span id="footPlant">—</span>
   </div>
 </div>
 
@@ -379,7 +379,7 @@ canvas{cursor:pointer}
  * PC311_W_TY — Solar & Grid Command Center  |  Front end
  * Build 4.0.0
  *************************************************************/
-const BUILD = '4.5.0';
+const BUILD = '4.5.1';
 
 const S = {
   cfg: null,
@@ -540,7 +540,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
 function applyFallbackConfig() {
   S.cfg = { version: BUILD, deviceId: 'PC311_W_TY', plantName: 'Rooftop Plant', consumerNo: '', applicationNo: '',
-    location: '', utility: '', inverter1: 'Inverter 1', inverter2: 'Inverter 2', capacityKwp: 7, importRate: 6.5, exportRate: 6.5, currency: '₹', currencyCode: 'INR',
+    location: '', utility: '', arrayMake: '', inverter1: 'Inverter 1', inverter2: 'Inverter 2', capacityKwp: 7, importRate: 6.5, exportRate: 6.5, currency: '₹', currencyCode: 'INR',
     subsidy: 0, dayStart: 6, dayEnd: 18, chartRefreshSec: 5, cloudSyncSec: 60, baseSolarW: 1450, baseLoadW: 1180,
     co2Factor: 0.82, historyDays: 30, raw: {} };
   S.totals = { days: 0, importKwh: 0, exportKwh: 0, solarKwh: 0, consumptionKwh: 0, selfUseKwh: 0, savings: 0,
@@ -827,6 +827,7 @@ function drawFlow(solarW, loadW) {
   const gridCol = importing ? cG : cOK;
 
   const cfg  = S.cfg || {};
+  const make = cfg.arrayMake || '';
   const inv1 = cfg.inverter1 || 'Inverter 1';
   const inv2 = cfg.inverter2 || 'Inverter 2';
   const cap  = cfg.capacityKwp || 0;
@@ -884,7 +885,7 @@ function drawFlow(solarW, loadW) {
   svg += '</g>' + tag(128, 110, lit ? 'DAYLIGHT' : 'NO SUN', lit ? cS : mut);
 
   /* ---- array ---- */
-  svg += tag(500, 15, 'SOLAR ARRAY · ' + cap + ' kWp', mut);
+  svg += tag(500, 15, 'SOLAR ARRAY' + (make ? ' · ' + make : '') + ' · ' + cap + ' kWp', mut);
   svg += '<g><rect x="380" y="24" width="240" height="74" rx="9" fill="' + fill + '" stroke="' + line + '" stroke-width="1.5"/>';
   for (let i = 0; i < 4; i++) {
     svg += '<rect x="' + (388 + i * 58) + '" y="32" width="50" height="58" rx="3" fill="' + cS + '" opacity="' + (lit ? 0.85 : 0.22) + '"/>' +
@@ -1227,7 +1228,7 @@ const EDITABLE = [
   ['plant_name', 'Plant Name', 'text'], ['device_id', 'Device ID', 'text'],
   ['consumer_no', 'Consumer Number', 'text'], ['application_no', 'Application Number', 'text'],
   ['utility', 'Utility / DISCOM', 'text'], ['location', 'Location', 'text'],
-  ['inverter_1', 'Inverter 1 Make', 'text'], ['inverter_2', 'Inverter 2 Make', 'text'],
+  ['array_make', 'Solar Panel Make', 'text'], ['inverter_1', 'Inverter 1 Make', 'text'], ['inverter_2', 'Inverter 2 Make', 'text'],
   ['capacity_kwp', 'Capacity (kWp)', 'number'], ['import_rate', 'Import Tariff / kWh', 'number'],
   ['export_rate', 'Export Credit / kWh', 'number'], ['currency_symbol', 'Currency Symbol', 'text'],
   ['subsidy_amount', 'Subsidy Received', 'number'], ['co2_factor', 'CO₂ kg per kWh', 'number'],
