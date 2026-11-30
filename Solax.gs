@@ -1,7 +1,7 @@
 /*************************************************************
  *  PC311_W_TY — SOLAR & GRID COMMAND CENTER
  *  Add-on file : Solax.gs   (inverter connector)
- *  Version     : 1.0.0
+ *  Version     : 1.1.0
  *
  *  Reads one inverter directly from its own cloud account, so
  *  the dashboard can show that inverter's output on its own
@@ -17,7 +17,7 @@
  *  stays safe to share or publish.
  *************************************************************/
 
-const SOLAX_VERSION = '1.0.0';
+const SOLAX_VERSION = '1.1.0';
 const SOLAX_SHEET   = 'Inverter_SolaX';
 const SX = {
   base:  'SOLAX_BASE',
@@ -26,9 +26,11 @@ const SX = {
   name:  'SOLAX_NAME'
 };
 const SOLAX_REGIONS = {
-  '1': { name: 'Global', url: 'https://www.solaxcloud.com/proxyApp/proxy/api/getRealtimeInfo.do' },
-  '2': { name: 'Europe', url: 'https://eu.solaxcloud.com:9443/proxy/api/getRealtimeInfo.do' },
-  '3': { name: 'Asia Pacific', url: 'https://www.nz.solaxcloud.com:9443/proxy/api/getRealtimeInfo.do' }
+  '1': { name: 'India',        url: 'https://in.solaxcloud.com/proxyApp/proxy/api/getRealtimeInfo.do' },
+  '2': { name: 'Global',       url: 'https://www.solaxcloud.com/proxyApp/proxy/api/getRealtimeInfo.do' },
+  '3': { name: 'Europe',       url: 'https://eu.solaxcloud.com:9443/proxy/api/getRealtimeInfo.do' },
+  '4': { name: 'Asia Pacific', url: 'https://www.nz.solaxcloud.com:9443/proxy/api/getRealtimeInfo.do' },
+  '9': { name: 'Paste the exact address from the portal', url: '' }
 };
 
 const SOLAX_HEADERS = [
@@ -62,6 +64,23 @@ function connectSolax() {
   if (r1.getSelectedButton() !== ui.Button.OK) return;
   const region = SOLAX_REGIONS[String(r1.getResponseText()).trim()];
   if (!region) { ui.alert('That was not one of the listed numbers.'); return; }
+
+  /* The portal's API page prints the whole address it expects. Pasting
+     that is surer than picking a server by name, so option 9 asks for it. */
+  if (!region.url) {
+    const rc = ui.prompt('Server address',
+      'On the portal\u2019s API page there is a sample address next to the token. '
+      + 'Paste it here. Everything from the question mark onwards is ignored.',
+      ui.ButtonSet.OK_CANCEL);
+    if (rc.getSelectedButton() !== ui.Button.OK) return;
+    const typed = String(rc.getResponseText()).trim().split('?')[0];
+    if (!/^https?:\/\/.+getRealtimeInfo/i.test(typed)) {
+      ui.alert('That did not look like the address. It should start with https and end with getRealtimeInfo.do');
+      return;
+    }
+    region.url = typed;
+    region.name = 'Custom';
+  }
 
   const r2 = ui.prompt('Step 2 of 4 — Access Token',
     'Sign in to the inverter portal, open Service then API, and paste the token shown there.',
