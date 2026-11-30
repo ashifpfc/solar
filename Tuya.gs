@@ -25,7 +25,10 @@ const MP = {                       // property keys
   device: 'TUYA_DEVICE_ID',
   map:    'TUYA_FIELD_MAP',
   last:   'TUYA_LAST_TOTALS',
-  swap:   'TUYA_SWAP_CIRCUITS'
+  swap:   'TUYA_SWAP_CIRCUITS',
+  okAt:   'TUYA_LAST_OK',
+  errAt:  'TUYA_LAST_ERR',
+  errMsg: 'TUYA_LAST_ERR_MSG'
 };
 const METER_REGIONS = {
   '1': { name: 'India (Mumbai)',       url: 'https://openapi.tuyain.com' },
@@ -493,6 +496,9 @@ function pullMeterNow() {
     sync_mode: 'Meter Pull'
   }, 'Energy Meter');
 
+  p.setProperty(MP.okAt, new Date().toISOString());
+  p.deleteProperty(MP.errMsg);
+
   return {
     status: 'success',
     pulled: { solarW: solarW, gridW: gridW, loadW: loadW, voltage: m.voltageV, current: m.currentA },
@@ -502,7 +508,46 @@ function pullMeterNow() {
 }
 
 function pullMeterQuiet_() {
-  try { pullMeterNow(); } catch (e) { console.error('Meter pull failed: ' + (e && e.message || e)); }
+  try {
+    pullMeterNow();
+  } catch (e) {
+    const msg = (e && e.message) || String(e);
+    console.error('Meter pull failed: ' + msg);
+    const p = PropertiesService.getScriptProperties();
+    p.setProperty(MP.errAt, new Date().toISOString());
+    p.setProperty(MP.errMsg, msg.slice(0, 220));
+  }
+}
+
+/* ============================================================
+ *  STATUS FOR THE DASHBOARD
+ *  Tells the page in one object whether the meter is wired up,
+ *  when it last answered, and what went wrong if it did not.
+ * ========================================================== */
+function getMeterStatus() {
+  const p = PropertiesService.getScriptProperties();
+  const configured = !!(p.getProperty(MP.base) && p.getProperty(MP.id) &&
+                        p.getProperty(MP.secret) && p.getProperty(MP.device));
+  const okAt  = p.getProperty(MP.okAt) || null;
+  const errAt = p.getProperty(MP.errAt) || null;
+  let ageMin = null;
+  if (okAt) {
+    const t = new Date(okAt).getTime();
+    if (t) ageMin = Math.round((Date.now() - t) / 60000);
+  }
+  const polling = ScriptApp.getProjectTriggers().some(function (t) {
+    return t.getHandlerFunction() === 'pullMeterQuiet_';
+  });
+  return {
+    configured: configured,
+    polling: polling,
+    at: okAt,
+    ageMin: ageMin,
+    connected: configured && ageMin !== null && ageMin <= 20,
+    errorAt: errAt,
+    error: p.getProperty(MP.errMsg) || null,
+    swapped: circuitsSwapped_()
+  };
 }
 
 /* ============================================================

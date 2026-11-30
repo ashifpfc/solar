@@ -1,7 +1,7 @@
 /*************************************************************
  *  PC311_W_TY — SOLAR & GRID COMMAND CENTER
  *  Backend : Code.gs
- *  Version : 4.6.0
+ *  Version : 4.9.0
  *  Engine  : Apps Script  +  Spreadsheet  (self-installing)
  *
  *  WHAT THIS FILE DOES
@@ -21,7 +21,7 @@
  *     live figures from this workbook.
  *************************************************************/
 
-const APP_VERSION   = '4.6.0';
+const APP_VERSION   = '4.9.0';
 const SHEET_LOGS    = 'Live_Device_Logs';
 const SHEET_SUMMARY = 'Daily_Solar_Summary';
 const SHEET_CONFIG  = 'System_Config';
@@ -91,12 +91,45 @@ const DEFAULT_CONFIG = [
  *  WEB ENTRY POINTS
  * ========================================================== */
 
+/* Where the newest dashboard page lives. Serving it from here means
+   this one address always shows the current build on every device,
+   with nothing to set up per phone or per browser. If it cannot be
+   reached, the copy stored inside this project is served instead. */
+const PAGE_URL = 'https://ashifpfc.github.io/solar/index.html';
+
+function safeMeterStatus_() {
+  try { return getMeterStatus(); } catch (err) { return null; }
+}
+
 function doGet(e) {
   const p = (e && e.parameter) || {};
   if (p.api) return apiRoute_(p);
   ensureWorkbook_();
-  return HtmlService.createHtmlOutputFromFile('index')
-    .setTitle('PC311_W_TY — Solar & Grid Command Center')
+
+  let html = null;
+  if (p.local !== '1') {
+    try {
+      const cache = CacheService.getScriptCache();
+      html = cache.get('PAGE_HTML');
+      if (!html) {
+        const res = UrlFetchApp.fetch(PAGE_URL, { muteHttpExceptions: true, followRedirects: true });
+        if (res.getResponseCode() === 200) {
+          const body = res.getContentText();
+          if (body && body.length > 2000 && body.indexOf('<html') > -1) {
+            html = body;
+            try { cache.put('PAGE_HTML', html, 600); } catch (ignore) { /* too large to cache is fine */ }
+          }
+        }
+      }
+    } catch (err) { html = null; }
+  }
+
+  const out = html
+    ? HtmlService.createHtmlOutput(html)
+    : HtmlService.createHtmlOutputFromFile('index');
+
+  return out
+    .setTitle('PC311_W_TY \u2014 Solar & Grid Command Center')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=5')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
@@ -593,6 +626,7 @@ function getCompleteDashboardState() {
     days: days,
     totals: totals,
     inverter: (typeof getSolaxSnapshot === 'function') ? getSolaxSnapshot() : null,
+    meter: (typeof getMeterStatus === 'function') ? safeMeterStatus_() : null,
     liveBuffer: getLiveBuffer_()
   };
 }
