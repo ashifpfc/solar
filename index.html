@@ -208,7 +208,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
       </div>
     </div>
     <div class="row">
-      <span class="chip" id="chVer">v4.11.0</span>
+      <span class="chip" id="chVer">v4.11.1</span>
       <span class="clock" id="clock">--:--:--</span>
     </div>
     <div class="row">
@@ -446,7 +446,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
   </div><!-- /board -->
 
   <div class="t-xs dim" style="text-align:center;padding:6px 0 18px">
-    PC311_W_TY Solar &amp; Grid Command Center · Build <span id="footVer">4.11.0</span> · <span id="footPlant">—</span>
+    PC311_W_TY Solar &amp; Grid Command Center · Build <span id="footVer">4.11.1</span> · <span id="footPlant">—</span>
   </div>
 </div>
 
@@ -484,7 +484,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
  * PC311_W_TY — Solar & Grid Command Center  |  Front end
  * Build 4.0.0
  *************************************************************/
-const BUILD = '4.11.0';
+const BUILD = '4.11.1';
 
 const S = {
   cfg: null,
@@ -1241,8 +1241,8 @@ function paintUtilLink() {
   if (btn) btn.disabled = false;
 
   if (!u.linked) {
-    chip.className = 'chip off'; chip.innerHTML = '<span class="dot"></span>SIGN IN NEEDED';
-    note.textContent = 'Sign in on the supply portal once, then run the link helper.';
+    chip.className = 'chip warn'; chip.innerHTML = '<span class="dot"></span>MANUAL SYNC';
+    note.textContent = 'Readings are brought in by hand for now \u2014 the portal needs a signed-in session.';
   } else if (u.error) {
     chip.className = 'chip warn'; chip.innerHTML = '<span class="dot"></span>SIGN IN LAPSED';
     note.textContent = u.error;
@@ -1273,14 +1273,14 @@ function syncUtility() {
 }
 
 function showUtilHelp() {
-  showModal('Linking the supply meter', [
-    { l: 'Why', v: 'The portal only answers a request that is already signed in.' },
-    { l: 'Once', v: 'Sign in on the supply portal in a browser.' },
-    { l: 'Then', v: 'Run the link helper from that page. It hands the signed-in session to this workbook and nothing else.' },
-    { l: 'After', v: 'Sync Now works from here, and the workbook can also read on its own every six hours.' },
-    { l: 'When it lapses', v: 'The chip above turns orange. Sign in again and run the helper again.' },
-    { l: 'To undo', v: 'Data Sheet \u2192 Solar Command Center \u2192 Unlink Supply Meter.' }
-  ], 'Nothing from the portal is written into the sheet. The sign-in is kept in the script\u2019s own private store, the same place the energy meter keys live.');
+  showModal('Where these readings come from', [
+    { l: 'Source', v: 'The supply company\u2019s own smart meter, through its consumer portal.' },
+    { l: 'Each day holds', v: 'Units taken in, units sent out, and that day\u2019s highest demand.' },
+    { l: 'Why not automatic', v: 'The portal answers only a request that already carries a signed-in session, and a script cannot sign in on its own.' },
+    { l: 'How it is brought in', v: 'Sign in on the portal, and the readings are pulled across into this workbook.' },
+    { l: 'Repeats are safe', v: 'A date already here is replaced, never doubled, so the same stretch can be sent again.' },
+    { l: 'Sync Now', v: 'Works the moment a signed-in session has been handed to the workbook.' }
+  ], 'Nothing from the portal is written into the sheet except the day figures themselves.');
 }
 
 function paintUtility() {
