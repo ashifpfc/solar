@@ -21,7 +21,7 @@
  *     live figures from this workbook.
  *************************************************************/
 
-const APP_VERSION   = '4.9.0';
+const APP_VERSION   = '4.10.0';
 const SHEET_LOGS    = 'Live_Device_Logs';
 const SHEET_SUMMARY = 'Daily_Solar_Summary';
 const SHEET_CONFIG  = 'System_Config';
@@ -164,6 +164,7 @@ function apiRoute_(p) {
     else if (p.api === 'save')   out = saveReading(body, body.sync_mode || 'Remote Dashboard');
     else if (p.api === 'config') out = saveConfigFromUI(body);
     else if (p.api === 'ping')   out = { ok: true, version: APP_VERSION };
+    else if (p.api === 'utility') out = saveUtilityRows(body.rows || p.rows || '');
     else                         out = { ok: false, error: 'Unknown request: ' + p.api };
   } catch (err) {
     out = { ok: false, error: String((err && err.message) || err) };
@@ -262,7 +263,113 @@ function ensureWorkbook_() {
   /* --- summary sheet --- */
   if (!ss.getSheetByName(SHEET_SUMMARY)) ss.insertSheet(SHEET_SUMMARY);
 
+  /* --- utility meter sheet --- */
+  ensureUtilitySheet_(ss);
+
   return ss;
+}
+
+/* ============================================================
+ *  UTILITY METER
+ *  The distribution company's own net meter keeps its own count
+ *  of what went in and what went out. Those figures are what the
+ *  bill is made from, so they are kept beside our own readings
+ *  and the two can be held up against each other.
+ * ========================================================== */
+const SHEET_UTILITY = 'Utility_Meter_Daily';
+const UTIL_HEADERS = [
+  'Date',                // A 1
+  'Import (kWh)',        // B 2
+  'Export (kWh)',        // C 3
+  'Import (kVAh)',       // D 4
+  'Export (kVAh)',       // E 5
+  'Peak Demand (kW)',    // F 6
+  'Updated'              // G 7
+];
+
+function ensureUtilitySheet_(ss) {
+  ss = ss || SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(SHEET_UTILITY);
+  if (!sh) {
+    sh = ss.insertSheet(SHEET_UTILITY);
+    sh.getRange(1, 1, 1, UTIL_HEADERS.length).setValues([UTIL_HEADERS]);
+  } else if (String(sh.getRange(1, 1).getDisplayValue()).trim() !== 'Date') {
+    sh.getRange(1, 1, 1, UTIL_HEADERS.length).setValues([UTIL_HEADERS]);
+  }
+  sh.getRange(1, 1, 1, UTIL_HEADERS.length)
+    .setFontWeight('bold').setBackground('#0f172a').setFontColor('#e2e8f0');
+  sh.setFrozenRows(1);
+  return sh;
+}
+
+/* Rows arrive as plain lines of
+   date,import,export,importKVAh,exportKVAh,peakKW
+   A date already present is replaced rather than repeated, so the
+   same stretch can be sent again without making duplicates. */
+function saveUtilityRows(csv) {
+  const text = String(csv || '').trim();
+  if (!text) return { ok: false, error: 'No rows were sent.' };
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const sh = ensureUtilitySheet_();
+    const last = sh.getLastRow();
+    const index = {};
+    if (last >= 2) {
+      sh.getRange(2, 1, last - 1, 1).getDisplayValues()
+        .forEach(function (r, i) { index[String(r[0]).trim()] = i + 2; });
+    }
+
+    const stamp = new Date();
+    const updates = [];
+    const appends = [];
+    let bad = 0;
+
+    text.split(/\r?\n/).forEach(function (line) {
+      const c = line.split(',');
+      if (c.length < 3) { bad++; return; }
+      const date = String(c[0]).trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { bad++; return; }
+      const num = function (v) { const n = Number(v); return isFinite(n) ? n : 0; };
+      const row = [date, num(c[1]), num(c[2]), num(c[3]), num(c[4]), num(c[5]), stamp];
+      if (index[date]) updates.push({ r: index[date], row: row });
+      else appends.push(row);
+    });
+
+    updates.forEach(function (u) {
+      sh.getRange(u.r, 1, 1, UTIL_HEADERS.length).setValues([u.row]);
+    });
+    if (appends.length) {
+      sh.getRange(sh.getLastRow() + 1, 1, appends.length, UTIL_HEADERS.length).setValues(appends);
+    }
+    if (sh.getLastRow() > 2) {
+      sh.getRange(2, 1, sh.getLastRow() - 1, UTIL_HEADERS.length).sort({ column: 1, ascending: true });
+    }
+    return { ok: true, updated: updates.length, added: appends.length, skipped: bad };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* The last stretch of utility days, for the dashboard to show
+   beside our own daily figures. */
+function getUtilityDays_(limit) {
+  try {
+    const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_UTILITY);
+    if (!sh) return [];
+    const last = sh.getLastRow();
+    if (last < 2) return [];
+    const take = Math.min(last - 1, limit || 400);
+    const vals = sh.getRange(last - take + 1, 1, take, UTIL_HEADERS.length).getValues();
+    const tz = SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone() || 'Asia/Kolkata';
+    return vals.map(function (r) {
+      const d = (r[0] instanceof Date) ? Utilities.formatDate(r[0], tz, 'yyyy-MM-dd') : String(r[0]).trim();
+      return { date: d, imp: Number(r[1]) || 0, exp: Number(r[2]) || 0, peakKw: Number(r[5]) || 0 };
+    }).filter(function (r) { return /^\d{4}-\d{2}-\d{2}$/.test(r.date); });
+  } catch (err) {
+    return [];
+  }
 }
 
 /* ============================================================
@@ -627,6 +734,7 @@ function getCompleteDashboardState() {
     totals: totals,
     inverter: (typeof getSolaxSnapshot === 'function') ? getSolaxSnapshot() : null,
     meter: (typeof getMeterStatus === 'function') ? safeMeterStatus_() : null,
+    utility: getUtilityDays_(400),
     liveBuffer: getLiveBuffer_()
   };
 }

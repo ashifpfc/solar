@@ -207,7 +207,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
       </div>
     </div>
     <div class="row">
-      <span class="chip" id="chVer">v4.9.0</span>
+      <span class="chip" id="chVer">v4.10.0</span>
       <span class="clock" id="clock">--:--:--</span>
     </div>
     <div class="row">
@@ -371,6 +371,20 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
   </div>
 
   <!-- ============ LIFETIME ============ -->
+  <div class="card pad" data-card="utility" data-title="Utility Meter Check">
+    <div class="spread" style="margin-bottom:10px">
+      <div class="sec-title"><span class="ic">🏛️</span>Utility Meter Check — billed units against ours</div>
+      <div class="row">
+        <button class="btn sm on" id="ub-30" onclick="setUtilRange(30)">30 Days</button>
+        <button class="btn sm" id="ub-90" onclick="setUtilRange(90)">90 Days</button>
+        <button class="btn sm" id="ub-0"  onclick="setUtilRange(0)">All</button>
+      </div>
+    </div>
+    <div class="dgrid" id="utilTiles" style="grid-template-columns:repeat(3,1fr);margin-bottom:12px"></div>
+    <canvas id="cUtil" height="110"></canvas>
+    <div class="t-xs mut" id="utilNote" style="margin-top:10px">No utility meter readings yet.</div>
+  </div>
+
   <div class="card pad" data-card="lifetime" data-title="Lifetime Performance">
     <div class="sec-title" style="margin-bottom:12px"><span class="ic">🏆</span>Lifetime Performance</div>
     <div class="sgrid">
@@ -423,7 +437,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
   </div><!-- /board -->
 
   <div class="t-xs dim" style="text-align:center;padding:6px 0 18px">
-    PC311_W_TY Solar &amp; Grid Command Center · Build <span id="footVer">4.9.0</span> · <span id="footPlant">—</span>
+    PC311_W_TY Solar &amp; Grid Command Center · Build <span id="footVer">4.10.0</span> · <span id="footPlant">—</span>
   </div>
 </div>
 
@@ -461,7 +475,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
  * PC311_W_TY — Solar & Grid Command Center  |  Front end
  * Build 4.0.0
  *************************************************************/
-const BUILD = '4.9.0';
+const BUILD = '4.10.0';
 
 const S = {
   cfg: null,
@@ -483,7 +497,9 @@ const S = {
   online: false,
   busy: false,
   device: null,
-  inverter: null
+  inverter: null,
+  utility: [],
+  utilRange: 30
 };
 let chTrend, chMix, chHist;
 /* ------------------------------------------------------------
@@ -664,6 +680,7 @@ function refreshFromCloud(first) {
       S.totals = st.totals;
       S.inverter = st.inverter || null;
       S.device = st.meter || null;
+      S.utility = st.utility || [];
       if (st.liveBuffer && st.liveBuffer.length && !S.trend.length) {
         S.trend = st.liveBuffer.map(p => ({ time: p.time, solarW: p.solarW, loadW: p.loadW, voltage: p.voltage, delta: 0 }));
       }
@@ -969,7 +986,7 @@ function paintAll(light) {
   updateLiveBar();
   paintTrend();
   paintMix(t.gen, t.imp, t.exp, selfUse);
-  if (!light) { paintHist(); renderTable(); }
+  if (!light) { paintHist(); paintUtility(); renderTable(); }
 }
 
 /* ------------------------------------------------------------
@@ -1169,6 +1186,106 @@ function drawFlow(solarW, loadW) {
   }
 
   el.innerHTML = svg;
+}
+
+/* ============================================================
+ *  UTILITY METER CHECK
+ *  The distribution company bills from its own net meter. These
+ *  are those readings, held up against what our own meter counted
+ *  on the same days, so a gap shows up early instead of at the
+ *  end of a billing cycle.
+ * ========================================================== */
+let chUtil = null;
+
+function setUtilRange(r) {
+  S.utilRange = r;
+  ['30', '90', '0'].forEach(function (k) {
+    const b = $('ub-' + k);
+    if (b) b.className = 'btn sm' + (Number(k) === Number(r) ? ' on' : '');
+  });
+  paintUtility();
+}
+
+function utilSlice() {
+  const all = S.utility || [];
+  return S.utilRange ? all.slice(-S.utilRange) : all;
+}
+
+function paintUtility() {
+  const rows = utilSlice();
+  const tiles = $('utilTiles'), note = $('utilNote');
+  if (!tiles) return;
+
+  if (!rows.length) {
+    tiles.innerHTML = '';
+    note.textContent = 'No utility meter readings yet. Send them in from the supply portal and they will appear here.';
+    if (chUtil) { chUtil.data.labels = []; chUtil.data.datasets.forEach(function (d) { d.data = []; }); chUtil.update(); }
+    return;
+  }
+
+  /* our own day totals, looked up by date */
+  const ours = {};
+  (S.days || []).forEach(function (d) { ours[d.date] = d; });
+
+  let uImp = 0, uExp = 0, oExp = 0, oGen = 0, matched = 0, peak = 0;
+  rows.forEach(function (r) {
+    uImp += r.imp; uExp += r.exp;
+    if (r.peakKw > peak) peak = r.peakKw;
+    const o = ours[r.date];
+    if (o) {
+      matched++;
+      oExp += Number(o.exportKwh || 0);
+      oGen += Number(o.solarKwh || 0);
+    }
+  });
+
+  const gap = (matched && oExp > 0) ? ((uExp - oExp) / oExp) * 100 : null;
+  const net = uImp - uExp;
+  const cfg = S.cfg || { importRate: 0, exportRate: 0, currency: '' };
+  const bill = uImp * (cfg.importRate || 0) - uExp * (cfg.exportRate || 0);
+
+  const tile = function (label, value, sub, col) {
+    return '<div class="ditem"><span>' + label + '</span>' +
+           '<strong' + (col ? ' style="color:' + col + '"' : '') + '>' + value + '</strong>' +
+           '<div class="t-xs mut" style="margin-top:3px">' + sub + '</div></div>';
+  };
+  tiles.innerHTML =
+    tile('Taken in', n2(uImp) + ' kWh', 'billed by the supply company', css('--grid')) +
+    tile('Sent out', n2(uExp) + ' kWh', 'credited to the account', css('--good')) +
+    tile('Net units', (net >= 0 ? '+' : '') + n2(net) + ' kWh', net >= 0 ? 'payable' : 'in credit', net >= 0 ? css('--grid') : css('--good')) +
+    tile('Net bill', cur(bill), 'at the tariff in Settings', css('--txt')) +
+    tile('Peak demand', n2(peak) + ' kW', 'highest in the period', css('--load')) +
+    tile('Against ours', gap === null ? '—' : (gap >= 0 ? '+' : '') + gap.toFixed(1) + '%',
+         gap === null ? 'no overlapping days yet' : matched + ' days compared',
+         gap === null ? css('--mut') : (Math.abs(gap) <= 5 ? css('--good') : css('--solar')));
+
+  note.textContent = matched
+    ? ('Over ' + matched + ' matching days the supply meter counted ' + n2(uExp) +
+       ' kWh going out and ours counted ' + n2(oExp) + ' kWh. A gap under about 5% is normal metering tolerance.')
+    : ('Utility readings are in, but no day of our own matches them yet, so there is nothing to compare.');
+
+  const labels = rows.map(function (r) { return r.date.slice(5); });
+  const data = {
+    labels: labels,
+    datasets: [
+      { label: 'Taken in (supply meter)', data: rows.map(function (r) { return r.imp; }),
+        backgroundColor: css('--grid'), borderRadius: 4 },
+      { label: 'Sent out (supply meter)', data: rows.map(function (r) { return r.exp; }),
+        backgroundColor: css('--good'), borderRadius: 4 },
+      { label: 'Sent out (our meter)', data: rows.map(function (r) { const o = ours[r.date]; return o ? Number(o.exportKwh || 0) : null; }),
+        type: 'line', borderColor: css('--solar'), backgroundColor: css('--solar'),
+        borderWidth: 2, pointRadius: 2, tension: 0.3, spanGaps: true }
+    ]
+  };
+
+  if (!chUtil) {
+    const el = $('cUtil');
+    if (!el || typeof Chart === 'undefined') return;
+    chUtil = new Chart(el.getContext('2d'), { type: 'bar', data: data, options: baseOpts({ scales: { y: { beginAtZero: true } } }) });
+  } else {
+    chUtil.data = data;
+    chUtil.update();
+  }
 }
 
 /* ---------- charts ---------- */
@@ -1524,13 +1641,13 @@ const LAYOUT_KEY = 'pc311_layout_v2';
 const DEFAULT_LAYOUT = [
   { id: 'flow', span: 12 },     { id: 'kpi', span: 12 },
   { id: 'today', span: 12 },    { id: 'trend', span: 6 }, { id: 'mix', span: 6 },
-  { id: 'history', span: 12 },  { id: 'lifetime', span: 12 },
+  { id: 'history', span: 12 },  { id: 'utility', span: 12 }, { id: 'lifetime', span: 12 },
   { id: 'controls', span: 12 }, { id: 'entry', span: 12 }, { id: 'table', span: 12 }
 ];
 const WIDTHS = [[4, '⅓'], [6, '½'], [8, '⅔'], [12, '1']];
 const CARD_ICONS = {
   controls: '↻', flow: '☀️', kpi: '⭐', today: '📅',
-  trend: '📈', mix: '⚡', history: '📊', lifetime: '🏆',
+  trend: '📈', mix: '⚡', history: '📊', utility: '🏛️', lifetime: '🏆',
   entry: '✏️', table: '📋'
 };
 let layout = [];
