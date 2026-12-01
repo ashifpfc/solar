@@ -1337,8 +1337,10 @@ function paintUtilityMonths() {
   let totImp = 0, totExp = 0;
   months.forEach(function (m) { totImp += m.imp; totExp += m.exp; });
   if (head) {
+    const bal = totImp - totExp;
     head.textContent = months.length + ' months \u00b7 ' + n2(totExp) + ' kWh given, ' +
-                       n2(totImp) + ' kWh taken';
+                       n2(totImp) + ' kWh taken \u00b7 ' +
+                       (bal <= 0 ? n2(-bal) + ' kWh ahead' : n2(bal) + ' kWh behind');
   }
 
   tb.innerHTML = months.map(function (m) {
@@ -1358,7 +1360,7 @@ function paintUtilityMonths() {
       '<td class="mut">' + n2(m.peak) + '</td>' +
       '<td class="mut">' + m.days + '</td>' +
       '<td><span class="tag ' + (owes ? 'r' : 'g') + '">' +
-        (owes ? 'payable ' : 'credit ') + cur(Math.abs(worth)) + '</span></td>' +
+        (owes ? 'pay ' : 'credit ') + cur(Math.abs(worth)) + '</span></td>' +
       '</tr>';
   }).join('');
 }
