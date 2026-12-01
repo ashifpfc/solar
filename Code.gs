@@ -1,7 +1,7 @@
 /*************************************************************
  *  PC311_W_TY — SOLAR & GRID COMMAND CENTER
  *  Backend : Code.gs
- *  Version : 4.10.1
+ *  Version : 4.11.0
  *  Engine  : Apps Script  +  Spreadsheet  (self-installing)
  *
  *  WHAT THIS FILE DOES
@@ -21,7 +21,7 @@
  *     live figures from this workbook.
  *************************************************************/
 
-const APP_VERSION   = '4.10.1';
+const APP_VERSION   = '4.11.0';
 const SHEET_LOGS    = 'Live_Device_Logs';
 const SHEET_SUMMARY = 'Daily_Solar_Summary';
 const SHEET_CONFIG  = 'System_Config';
@@ -97,6 +97,10 @@ const DEFAULT_CONFIG = [
    reached, the copy stored inside this project is served instead. */
 const PAGE_URL = 'https://ashifpfc.github.io/solar/index.html';
 
+function safeUppclStatus_() {
+  try { return getUppclStatus(); } catch (err) { return null; }
+}
+
 function safeMeterStatus_() {
   try { return getMeterStatus(); } catch (err) { return null; }
 }
@@ -143,6 +147,19 @@ function doPost(e) {
     /* A posted batch of utility meter days is kept apart from a
        live reading, because it is a different kind of record. */
     if (data && data.api === 'utility') return jsonOut_(saveUtilityRows(data.rows || ''));
+    /* the browser helper hands over a signed-in session for the
+       supply company's portal; it is kept in the script's own
+       properties and never written into a sheet */
+    if (data && data.api === 'uppclSetup') {
+      return jsonOut_((typeof saveUppclSession === 'function')
+        ? saveUppclSession(data)
+        : { ok: false, error: 'The supply meter connector is not installed.' });
+    }
+    if (data && data.api === 'uppclSync') {
+      return jsonOut_((typeof syncUppclNow === 'function')
+        ? syncUppclNow(Number(data.months) || 2)
+        : { ok: false, error: 'The supply meter connector is not installed.' });
+    }
     const out = saveReading(data, 'Device Webhook');
     return jsonOut_(out);
   } catch (err) {
@@ -168,6 +185,9 @@ function apiRoute_(p) {
     else if (p.api === 'config') out = saveConfigFromUI(body);
     else if (p.api === 'ping')   out = { ok: true, version: APP_VERSION };
     else if (p.api === 'utility') out = saveUtilityRows(body.rows || p.rows || '');
+    else if (p.api === 'uppclSync')  out = (typeof syncUppclNow === 'function')
+                                           ? syncUppclNow(Number(p.months) || 2)
+                                           : { ok: false, error: 'The supply meter connector is not installed.' };
     else                         out = { ok: false, error: 'Unknown request: ' + p.api };
   } catch (err) {
     out = { ok: false, error: String((err && err.message) || err) };
@@ -194,6 +214,7 @@ function onOpen() {
   /* the meter connector adds its own items when that file is present */
   if (typeof addMeterMenuItems_ === 'function') menu = addMeterMenuItems_(menu);
   if (typeof addSolaxMenuItems_ === 'function') menu = addSolaxMenuItems_(menu);
+  if (typeof addUppclMenuItems_ === 'function') menu = addUppclMenuItems_(menu);
   menu.addToUi();
 }
 
@@ -738,6 +759,7 @@ function getCompleteDashboardState() {
     inverter: (typeof getSolaxSnapshot === 'function') ? getSolaxSnapshot() : null,
     meter: (typeof getMeterStatus === 'function') ? safeMeterStatus_() : null,
     utility: getUtilityDays_(400),
+    uppcl: (typeof getUppclStatus === 'function') ? safeUppclStatus_() : null,
     liveBuffer: getLiveBuffer_()
   };
 }

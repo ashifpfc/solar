@@ -54,6 +54,7 @@ h1,h2,h3,h4{margin:0}
 .chip.sun{color:var(--solar);border-color:rgba(251,191,36,.4);background:rgba(251,191,36,.1)}
 .chip.moon{color:var(--grid);border-color:rgba(56,189,248,.4);background:rgba(56,189,248,.1)}
 .chip.off{color:var(--bad);border-color:rgba(244,63,94,.4);background:rgba(244,63,94,.1)}
+.chip.warn{color:var(--solar);border-color:rgba(251,191,36,.45);background:rgba(251,191,36,.12)}
 .dot{width:7px;height:7px;border-radius:50%;background:currentColor;animation:bp 1.4s infinite}
 @keyframes bp{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.3;transform:scale(1.4)}}
 .clock{font-variant-numeric:tabular-nums;font-weight:800;font-size:15px;letter-spacing:.5px}
@@ -207,7 +208,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
       </div>
     </div>
     <div class="row">
-      <span class="chip" id="chVer">v4.10.0</span>
+      <span class="chip" id="chVer">v4.11.0</span>
       <span class="clock" id="clock">--:--:--</span>
     </div>
     <div class="row">
@@ -378,7 +379,15 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
         <button class="btn sm on" id="ub-30" onclick="setUtilRange(30)">30 Days</button>
         <button class="btn sm" id="ub-90" onclick="setUtilRange(90)">90 Days</button>
         <button class="btn sm" id="ub-0"  onclick="setUtilRange(0)">All</button>
+        <button class="btn sm pri" id="btnUtilSync" onclick="syncUtility()">⟳ Sync Now</button>
       </div>
+    </div>
+    <div class="spread" id="utilLinkRow" style="margin-bottom:10px;gap:10px">
+      <div class="row" style="gap:8px">
+        <span class="chip" id="chUtilLink"><span class="dot"></span>CHECKING…</span>
+        <span class="t-xs mut" id="utilLinkNote"></span>
+      </div>
+      <button class="btn sm" onclick="showUtilHelp()">? How to link</button>
     </div>
     <div class="dgrid" id="utilTiles" style="grid-template-columns:repeat(3,1fr);margin-bottom:12px"></div>
     <canvas id="cUtil" height="110"></canvas>
@@ -437,7 +446,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
   </div><!-- /board -->
 
   <div class="t-xs dim" style="text-align:center;padding:6px 0 18px">
-    PC311_W_TY Solar &amp; Grid Command Center · Build <span id="footVer">4.10.0</span> · <span id="footPlant">—</span>
+    PC311_W_TY Solar &amp; Grid Command Center · Build <span id="footVer">4.11.0</span> · <span id="footPlant">—</span>
   </div>
 </div>
 
@@ -475,7 +484,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
  * PC311_W_TY — Solar & Grid Command Center  |  Front end
  * Build 4.0.0
  *************************************************************/
-const BUILD = '4.10.0';
+const BUILD = '4.11.0';
 
 const S = {
   cfg: null,
@@ -499,6 +508,7 @@ const S = {
   device: null,
   inverter: null,
   utility: [],
+  uppcl: null,
   utilRange: 30
 };
 let chTrend, chMix, chHist;
@@ -681,6 +691,7 @@ function refreshFromCloud(first) {
       S.inverter = st.inverter || null;
       S.device = st.meter || null;
       S.utility = st.utility || [];
+      S.uppcl = st.uppcl || null;
       if (st.liveBuffer && st.liveBuffer.length && !S.trend.length) {
         S.trend = st.liveBuffer.map(p => ({ time: p.time, solarW: p.solarW, loadW: p.loadW, voltage: p.voltage, delta: 0 }));
       }
@@ -1211,7 +1222,69 @@ function utilSlice() {
   return S.utilRange ? all.slice(-S.utilRange) : all;
 }
 
+/* The supply company's portal only answers a request that
+   carries a signed-in session, so the link is made once in a
+   browser and the workbook carries on from there. These show
+   where that link stands and let it be run on demand. */
+function paintUtilLink() {
+  const chip = $('chUtilLink'), note = $('utilLinkNote'), btn = $('btnUtilSync');
+  if (!chip) return;
+  const u = S.uppcl;
+  const age = u && u.at ? freshness_(u.at) : null;
+
+  if (!u) {
+    chip.className = 'chip off'; chip.innerHTML = '<span class="dot"></span>NOT INSTALLED';
+    note.textContent = 'The supply meter connector is not in this workbook yet.';
+    if (btn) btn.disabled = true;
+    return;
+  }
+  if (btn) btn.disabled = false;
+
+  if (!u.linked) {
+    chip.className = 'chip off'; chip.innerHTML = '<span class="dot"></span>SIGN IN NEEDED';
+    note.textContent = 'Sign in on the supply portal once, then run the link helper.';
+  } else if (u.error) {
+    chip.className = 'chip warn'; chip.innerHTML = '<span class="dot"></span>SIGN IN LAPSED';
+    note.textContent = u.error;
+  } else {
+    chip.className = 'chip ok'; chip.innerHTML = '<span class="dot"></span>LINKED';
+    note.textContent = (age ? 'Read ' + age : 'Not read yet') +
+                       (u.polling ? ' \u00b7 reading again every 6 hours' : ' \u00b7 automatic reading is off');
+  }
+}
+
+function syncUtility() {
+  const btn = $('btnUtilSync');
+  if (!hasBackend()) { toast('Not connected to the data sheet yet.', 'warn'); return; }
+  if (btn) { btn.disabled = true; btn.textContent = '⟳ Reading…'; }
+  const done = function (label, kind) {
+    if (btn) { btn.disabled = false; btn.textContent = '⟳ Sync Now'; }
+    toast(label, kind);
+  };
+  callApi({ api: 'uppclSync', months: 2 }, function (r) {
+    if (r && r.ok) {
+      done((r.days || 0) + ' days read from the supply meter.', 'ok');
+      refreshFromCloud(false);
+    } else {
+      done((r && r.error) || 'The supply meter could not be read.', 'err');
+      if (r && r.error) { S.uppcl = Object.assign({}, S.uppcl || {}, { error: r.error }); paintUtilLink(); }
+    }
+  }, function () { done('Could not reach the data sheet.', 'err'); });
+}
+
+function showUtilHelp() {
+  showModal('Linking the supply meter', [
+    { l: 'Why', v: 'The portal only answers a request that is already signed in.' },
+    { l: 'Once', v: 'Sign in on the supply portal in a browser.' },
+    { l: 'Then', v: 'Run the link helper from that page. It hands the signed-in session to this workbook and nothing else.' },
+    { l: 'After', v: 'Sync Now works from here, and the workbook can also read on its own every six hours.' },
+    { l: 'When it lapses', v: 'The chip above turns orange. Sign in again and run the helper again.' },
+    { l: 'To undo', v: 'Data Sheet \u2192 Solar Command Center \u2192 Unlink Supply Meter.' }
+  ], 'Nothing from the portal is written into the sheet. The sign-in is kept in the script\u2019s own private store, the same place the energy meter keys live.');
+}
+
 function paintUtility() {
+  paintUtilLink();
   const rows = utilSlice();
   const tiles = $('utilTiles'), note = $('utilNote');
   if (!tiles) return;
