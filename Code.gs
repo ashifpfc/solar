@@ -1,7 +1,7 @@
 /*************************************************************
  *  PC311_W_TY — SOLAR & GRID COMMAND CENTER
  *  Backend : Code.gs
- *  Version : 4.9.0
+ *  Version : 4.10.1
  *  Engine  : Apps Script  +  Spreadsheet  (self-installing)
  *
  *  WHAT THIS FILE DOES
@@ -21,7 +21,7 @@
  *     live figures from this workbook.
  *************************************************************/
 
-const APP_VERSION   = '4.10.0';
+const APP_VERSION   = '4.10.1';
 const SHEET_LOGS    = 'Live_Device_Logs';
 const SHEET_SUMMARY = 'Daily_Solar_Summary';
 const SHEET_CONFIG  = 'System_Config';
@@ -140,6 +140,9 @@ function doPost(e) {
   try {
     const raw = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';
     const data = JSON.parse(raw);
+    /* A posted batch of utility meter days is kept apart from a
+       live reading, because it is a different kind of record. */
+    if (data && data.api === 'utility') return jsonOut_(saveUtilityRows(data.rows || ''));
     const out = saveReading(data, 'Device Webhook');
     return jsonOut_(out);
   } catch (err) {
