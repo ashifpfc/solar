@@ -208,7 +208,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
       </div>
     </div>
     <div class="row">
-      <span class="chip" id="chVer">v4.11.1</span>
+      <span class="chip" id="chVer">v4.12.0</span>
       <span class="clock" id="clock">--:--:--</span>
     </div>
     <div class="row">
@@ -378,7 +378,8 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
       <div class="row">
         <button class="btn sm on" id="ub-30" onclick="setUtilRange(30)">30 Days</button>
         <button class="btn sm" id="ub-90" onclick="setUtilRange(90)">90 Days</button>
-        <button class="btn sm" id="ub-0"  onclick="setUtilRange(0)">All</button>
+        <button class="btn sm" id="ub-0"  onclick="setUtilRange(0)">All Days</button>
+        <button class="btn sm" id="ub-M"  onclick="setUtilRange('M')">Months</button>
         <button class="btn sm pri" id="btnUtilSync" onclick="syncUtility()">⟳ Sync Now</button>
       </div>
     </div>
@@ -392,6 +393,20 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
     <div class="dgrid" id="utilTiles" style="grid-template-columns:repeat(3,1fr);margin-bottom:12px"></div>
     <canvas id="cUtil" height="110"></canvas>
     <div class="t-xs mut" id="utilNote" style="margin-top:10px">No utility meter readings yet.</div>
+
+    <div class="spread" style="margin:18px 0 9px">
+      <div class="sec-title" style="font-size:12.5px"><span class="ic">🧾</span>Month by Month — given to the grid and taken from it</div>
+      <span class="t-xs mut" id="utilMonthNote"></span>
+    </div>
+    <div class="scroll" style="max-height:330px">
+      <table>
+        <thead><tr>
+          <th>Month</th><th>Sent out kWh</th><th>Taken in kWh</th><th>Net kWh</th>
+          <th>Peak kW</th><th>Days</th><th>Worth</th>
+        </tr></thead>
+        <tbody id="utilMonthBody"><tr><td colspan="7" class="mut">Nothing yet.</td></tr></tbody>
+      </table>
+    </div>
   </div>
 
   <div class="card pad" data-card="lifetime" data-title="Lifetime Performance">
@@ -446,7 +461,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
   </div><!-- /board -->
 
   <div class="t-xs dim" style="text-align:center;padding:6px 0 18px">
-    PC311_W_TY Solar &amp; Grid Command Center · Build <span id="footVer">4.11.1</span> · <span id="footPlant">—</span>
+    PC311_W_TY Solar &amp; Grid Command Center · Build <span id="footVer">4.12.0</span> · <span id="footPlant">—</span>
   </div>
 </div>
 
@@ -484,7 +499,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
  * PC311_W_TY — Solar & Grid Command Center  |  Front end
  * Build 4.0.0
  *************************************************************/
-const BUILD = '4.11.1';
+const BUILD = '4.12.0';
 
 const S = {
   cfg: null,
@@ -1210,16 +1225,17 @@ let chUtil = null;
 
 function setUtilRange(r) {
   S.utilRange = r;
-  ['30', '90', '0'].forEach(function (k) {
+  ['30', '90', '0', 'M'].forEach(function (k) {
     const b = $('ub-' + k);
-    if (b) b.className = 'btn sm' + (Number(k) === Number(r) ? ' on' : '');
+    if (b) b.className = 'btn sm' + (String(k) === String(r) ? ' on' : '');
   });
   paintUtility();
 }
 
 function utilSlice() {
   const all = S.utility || [];
-  return S.utilRange ? all.slice(-S.utilRange) : all;
+  if (S.utilRange === 'M' || !S.utilRange) return all;
+  return all.slice(-Number(S.utilRange));
 }
 
 /* The supply company's portal only answers a request that
@@ -1283,8 +1299,73 @@ function showUtilHelp() {
   ], 'Nothing from the portal is written into the sheet except the day figures themselves.');
 }
 
+/* Every day rolled up into the month it belongs to, newest
+   first, because the bill is settled month by month and that is
+   how the account is actually read. */
+const MONTH_NAMES = ['January','February','March','April','May','June',
+                     'July','August','September','October','November','December'];
+
+function utilityByMonth() {
+  const bucket = {};
+  (S.utility || []).forEach(function (r) {
+    const key = r.date.slice(0, 7);
+    if (!bucket[key]) bucket[key] = { key: key, imp: 0, exp: 0, peak: 0, days: 0 };
+    const b = bucket[key];
+    b.imp += r.imp; b.exp += r.exp; b.days++;
+    if (r.peakKw > b.peak) b.peak = r.peakKw;
+  });
+  return Object.keys(bucket).sort().reverse().map(function (k) {
+    const b = bucket[k];
+    b.net = b.imp - b.exp;
+    const y = k.slice(0, 4), m = Number(k.slice(5, 7));
+    b.label = MONTH_NAMES[m - 1] + ' ' + y;
+    return b;
+  });
+}
+
+function paintUtilityMonths() {
+  const tb = $('utilMonthBody'), head = $('utilMonthNote');
+  if (!tb) return;
+  const months = utilityByMonth();
+  if (!months.length) {
+    tb.innerHTML = '<tr><td colspan="7" class="mut">Nothing yet.</td></tr>';
+    if (head) head.textContent = '';
+    return;
+  }
+
+  const cfg = S.cfg || { importRate: 0, exportRate: 0 };
+  let totImp = 0, totExp = 0;
+  months.forEach(function (m) { totImp += m.imp; totExp += m.exp; });
+  if (head) {
+    head.textContent = months.length + ' months \u00b7 ' + n2(totExp) + ' kWh given, ' +
+                       n2(totImp) + ' kWh taken';
+  }
+
+  tb.innerHTML = months.map(function (m) {
+    /* Units and money do not always agree: a unit sent out is
+       credited at the export rate, which is lower than the rate
+       paid for a unit taken in. So a month can be ahead on units
+       and still owe money, and the label follows the money. */
+    const worth = m.imp * (cfg.importRate || 0) - m.exp * (cfg.exportRate || 0);
+    const owes = worth >= 0;
+    const credit = m.net < 0;
+    return '<tr>' +
+      '<td style="font-weight:700">' + m.label + '</td>' +
+      '<td style="color:' + css('--good') + ';font-weight:700">' + n2(m.exp) + '</td>' +
+      '<td style="color:' + css('--grid') + '">' + n2(m.imp) + '</td>' +
+      '<td style="color:' + (credit ? css('--good') : css('--grid')) + ';font-weight:700">' +
+        (m.net >= 0 ? '+' : '') + n2(m.net) + '</td>' +
+      '<td class="mut">' + n2(m.peak) + '</td>' +
+      '<td class="mut">' + m.days + '</td>' +
+      '<td><span class="tag ' + (owes ? 'r' : 'g') + '">' +
+        (owes ? 'payable ' : 'credit ') + cur(Math.abs(worth)) + '</span></td>' +
+      '</tr>';
+  }).join('');
+}
+
 function paintUtility() {
   paintUtilLink();
+  paintUtilityMonths();
   const rows = utilSlice();
   const tiles = $('utilTiles'), note = $('utilNote');
   if (!tiles) return;
@@ -1337,19 +1418,32 @@ function paintUtility() {
        ' kWh going out and ours counted ' + n2(oExp) + ' kWh. A gap under about 5% is normal metering tolerance.')
     : ('Utility readings are in, but no day of our own matches them yet, so there is nothing to compare.');
 
-  const labels = rows.map(function (r) { return r.date.slice(5); });
-  const data = {
-    labels: labels,
-    datasets: [
-      { label: 'Taken in (supply meter)', data: rows.map(function (r) { return r.imp; }),
-        backgroundColor: css('--grid'), borderRadius: 4 },
-      { label: 'Sent out (supply meter)', data: rows.map(function (r) { return r.exp; }),
-        backgroundColor: css('--good'), borderRadius: 4 },
-      { label: 'Sent out (our meter)', data: rows.map(function (r) { const o = ours[r.date]; return o ? Number(o.exportKwh || 0) : null; }),
-        type: 'line', borderColor: css('--solar'), backgroundColor: css('--solar'),
-        borderWidth: 2, pointRadius: 2, tension: 0.3, spanGaps: true }
-    ]
-  };
+  let data;
+  if (S.utilRange === 'M') {
+    const ms = utilityByMonth().slice().reverse();
+    data = {
+      labels: ms.map(function (m) { return m.label.slice(0, 3) + ' ' + m.key.slice(2, 4); }),
+      datasets: [
+        { label: 'Taken from the grid', data: ms.map(function (m) { return Number(m.imp.toFixed(1)); }),
+          backgroundColor: css('--grid'), borderRadius: 4 },
+        { label: 'Given to the grid', data: ms.map(function (m) { return Number(m.exp.toFixed(1)); }),
+          backgroundColor: css('--good'), borderRadius: 4 }
+      ]
+    };
+  } else {
+    data = {
+      labels: rows.map(function (r) { return r.date.slice(5); }),
+      datasets: [
+        { label: 'Taken in (supply meter)', data: rows.map(function (r) { return r.imp; }),
+          backgroundColor: css('--grid'), borderRadius: 4 },
+        { label: 'Sent out (supply meter)', data: rows.map(function (r) { return r.exp; }),
+          backgroundColor: css('--good'), borderRadius: 4 },
+        { label: 'Sent out (our meter)', data: rows.map(function (r) { const o = ours[r.date]; return o ? Number(o.exportKwh || 0) : null; }),
+          type: 'line', borderColor: css('--solar'), backgroundColor: css('--solar'),
+          borderWidth: 2, pointRadius: 2, tension: 0.3, spanGaps: true }
+      ]
+    };
+  }
 
   if (!chUtil) {
     const el = $('cUtil');
