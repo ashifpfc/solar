@@ -208,7 +208,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
       </div>
     </div>
     <div class="row">
-      <span class="chip" id="chVer">v4.12.0</span>
+      <span class="chip" id="chVer">v4.13.0</span>
       <span class="clock" id="clock">--:--:--</span>
     </div>
     <div class="row">
@@ -371,6 +371,19 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
     <canvas id="cHist" height="110"></canvas>
   </div>
 
+  <div class="card pad" data-card="myenergy" data-title="My Energy — Day, Week, Month, Total">
+    <div class="sec-title" style="margin-bottom:10px"><span class="ic">🔆</span>My Energy — Day · Week · Month · Total</div>
+    <div class="scroll" style="max-height:260px">
+      <table>
+        <thead><tr>
+          <th>Period</th><th>Generated kWh</th><th>Taken in kWh</th><th>Sent out kWh</th><th>Net kWh</th><th>Savings</th>
+        </tr></thead>
+        <tbody id="myEnergyBody"><tr><td colspan="6" class="mut">Loading…</td></tr></tbody>
+      </table>
+    </div>
+    <div class="t-xs mut" style="margin-top:9px">Net kWh = sent out − taken in (grid side). Savings = self-used solar at the import rate + exported units at the export rate.</div>
+  </div>
+
   <!-- ============ LIFETIME ============ -->
   <div class="card pad" data-card="utility" data-title="Utility Meter Check">
     <div class="spread" style="margin-bottom:10px">
@@ -461,7 +474,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
   </div><!-- /board -->
 
   <div class="t-xs dim" style="text-align:center;padding:6px 0 18px">
-    PC311_W_TY Solar &amp; Grid Command Center · Build <span id="footVer">4.12.0</span> · <span id="footPlant">—</span>
+    PC311_W_TY Solar &amp; Grid Command Center · Build <span id="footVer">4.13.0</span> · <span id="footPlant">—</span>
   </div>
 </div>
 
@@ -499,7 +512,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
  * PC311_W_TY — Solar & Grid Command Center  |  Front end
  * Build 4.0.0
  *************************************************************/
-const BUILD = '4.12.0';
+const BUILD = '4.13.0';
 
 const S = {
   cfg: null,
@@ -1012,7 +1025,7 @@ function paintAll(light) {
   updateLiveBar();
   paintTrend();
   paintMix(t.gen, t.imp, t.exp, selfUse);
-  if (!light) { paintHist(); paintUtility(); renderTable(); }
+  if (!light) { paintHist(); paintMyEnergy(); paintUtility(); renderTable(); }
 }
 
 /* ------------------------------------------------------------
@@ -1558,6 +1571,57 @@ function paintHist() {
   chHist.update('none');
 }
 
+/* ---------- my own energy: day / week / month / total ---------- */
+function myEnergyPeriods() {
+  const days = (S.days || []).slice().sort(function (a, b) { return a.date < b.date ? -1 : (a.date > b.date ? 1 : 0); });
+  if (!days.length) return [];
+  const todayKey = days[days.length - 1].date;
+  const todayD = new Date(todayKey + 'T00:00:00');
+  const weekStart = new Date(todayD); weekStart.setDate(weekStart.getDate() - 6);
+  const monthKey = todayKey.slice(0, 7);
+
+  function sum(filterFn) {
+    let gen = 0, imp = 0, exp = 0, sav = 0, n = 0;
+    days.forEach(function (d) {
+      if (!filterFn(d)) return;
+      gen += Number(d.solarKwh || 0); imp += Number(d.importKwh || 0);
+      exp += Number(d.exportKwh || 0); sav += Number(d.savings || 0);
+      n++;
+    });
+    return { gen: gen, imp: imp, exp: exp, sav: sav, n: n };
+  }
+
+  const today = sum(function (d) { return d.date === todayKey; });
+  const week = sum(function (d) { const dt = new Date(d.date + 'T00:00:00'); return dt >= weekStart && dt <= todayD; });
+  const month = sum(function (d) { return d.date.slice(0, 7) === monthKey; });
+  const total = sum(function () { return true; });
+
+  return [
+    Object.assign({ label: 'Today (' + todayKey + ')' }, today),
+    Object.assign({ label: 'This Week (last 7 days)' }, week),
+    Object.assign({ label: 'This Month' }, month),
+    Object.assign({ label: 'All Time (' + total.n + ' days)' }, total)
+  ];
+}
+function paintMyEnergy() {
+  const tb = $('myEnergyBody');
+  if (!tb) return;
+  const periods = myEnergyPeriods();
+  if (!periods.length) { tb.innerHTML = '<tr><td colspan="6" class="mut">No data logged yet.</td></tr>'; return; }
+  tb.innerHTML = periods.map(function (p) {
+    const netGrid = p.exp - p.imp;
+    return '<tr>' +
+      '<td style="font-weight:700">' + p.label + '</td>' +
+      '<td style="color:' + css('--solar') + ';font-weight:700">' + n2(p.gen) + '</td>' +
+      '<td style="color:' + css('--load') + '">' + n2(p.imp) + '</td>' +
+      '<td style="color:' + css('--grid') + '">' + n2(p.exp) + '</td>' +
+      '<td style="color:' + (netGrid >= 0 ? css('--good') : css('--load')) + ';font-weight:700">' +
+        (netGrid >= 0 ? '+' : '') + n2(netGrid) + '</td>' +
+      '<td style="color:' + css('--good') + '">' + cur(p.sav) + '</td>' +
+      '</tr>';
+  }).join('');
+}
+
 /* ---------- table ---------- */
 function renderTable() {
   const q = ($('search').value || '').trim().toLowerCase();
@@ -1810,13 +1874,14 @@ const LAYOUT_KEY = 'pc311_layout_v2';
 const DEFAULT_LAYOUT = [
   { id: 'flow', span: 12 },     { id: 'kpi', span: 12 },
   { id: 'today', span: 12 },    { id: 'trend', span: 6 }, { id: 'mix', span: 6 },
-  { id: 'history', span: 12 },  { id: 'utility', span: 12 }, { id: 'lifetime', span: 12 },
+  { id: 'history', span: 12 },  { id: 'myenergy', span: 12 },
+  { id: 'utility', span: 12 }, { id: 'lifetime', span: 12 },
   { id: 'controls', span: 12 }, { id: 'entry', span: 12 }, { id: 'table', span: 12 }
 ];
 const WIDTHS = [[4, '⅓'], [6, '½'], [8, '⅔'], [12, '1']];
 const CARD_ICONS = {
   controls: '↻', flow: '☀️', kpi: '⭐', today: '📅',
-  trend: '📈', mix: '⚡', history: '📊', utility: '🏛️', lifetime: '🏆',
+  trend: '📈', mix: '⚡', history: '📊', myenergy: '🔆', utility: '🏛️', lifetime: '🏆',
   entry: '✏️', table: '📋'
 };
 let layout = [];
