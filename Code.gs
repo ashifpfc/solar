@@ -21,7 +21,7 @@
  *     live figures from this workbook.
  *************************************************************/
 
-const APP_VERSION   = '4.15.0';
+const APP_VERSION   = '4.16.0';
 const SHEET_LOGS    = 'Live_Device_Logs';
 const SHEET_SUMMARY = 'Daily_Solar_Summary';
 const SHEET_CONFIG  = 'System_Config';
@@ -84,7 +84,8 @@ const DEFAULT_CONFIG = [
   ['base_solar_w',     'Default Solar Base (W)',      '1450',                 'Starting solar value when no reading is given'],
   ['base_load_w',      'Default Load Base (W)',       '1180',                 'Starting load value when no reading is given'],
   ['co2_factor',       'CO2 Factor (kg per kWh)',     '0.82',                 'Grid emission factor for the savings panel'],
-  ['history_days',     'History Window (days)',       '30',                   'How many days the history charts show']
+  ['history_days',     'History Window (days)',       '30',                   'How many days the history charts show'],
+  ['power_gap_min',    'Power Outage Threshold (min)','11',                   'If the energy meter has not reported for longer than this, home power is treated as cut']
 ];
 
 /* ============================================================
@@ -103,6 +104,10 @@ function safeUppclStatus_() {
 
 function safeMeterStatus_() {
   try { return getMeterStatus(); } catch (err) { return null; }
+}
+
+function safePowerSummary_() {
+  try { return getPowerSummary_(); } catch (err) { return null; }
 }
 
 function doGet(e) {
@@ -290,6 +295,9 @@ function ensureWorkbook_() {
   /* --- utility meter sheet --- */
   ensureUtilitySheet_(ss);
 
+  /* --- home power on/off events sheet --- */
+  ensurePowerSheet_(ss);
+
   return ss;
 }
 
@@ -397,6 +405,146 @@ function getUtilityDays_(limit) {
 }
 
 /* ============================================================
+ *  HOME POWER ON/OFF
+ *  The energy meter at the grid connection only has power to
+ *  report at all while the incoming line is live, so a gap in
+ *  its readings is treated as the home's own power being cut -
+ *  not merely a WiFi/internet hiccup, since the meter talks to
+ *  its own cloud over its own connection, independent of the
+ *  house WiFi. Every status change (cut / restored) is logged
+ *  here with a timestamp, so cuts can be counted and timed.
+ * ========================================================== */
+const SHEET_POWER = 'Power_Events';
+const POWER_HEADERS = [
+  'Date',          // A 1
+  'Time',          // B 2
+  'Event',         // C 3  POWER CUT | POWER RESTORED
+  'Gap (min)',     // D 4  how long the previous state had lasted
+  'Note'           // E 5
+];
+const PWR_STATE_KEY = 'PC311_POWER_STATE';
+const PWR_SINCE_KEY = 'PC311_POWER_SINCE';
+
+function ensurePowerSheet_(ss) {
+  ss = ss || SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(SHEET_POWER);
+  if (!sh) {
+    sh = ss.insertSheet(SHEET_POWER);
+    sh.getRange(1, 1, 1, POWER_HEADERS.length).setValues([POWER_HEADERS]);
+  } else if (String(sh.getRange(1, 1).getDisplayValue()).trim() !== 'Date') {
+    sh.getRange(1, 1, 1, POWER_HEADERS.length).setValues([POWER_HEADERS]);
+  }
+  sh.getRange(1, 1, 1, POWER_HEADERS.length)
+    .setFontWeight('bold').setBackground('#0f172a').setFontColor('#e2e8f0');
+  sh.setFrozenRows(1);
+  return sh;
+}
+
+/* Looks at how long it has been since the meter last reported and
+   decides ON/OFF. Writes a row only when the state actually flips,
+   so this is cheap to call often (every poll, and every auto-pull). */
+function evaluatePowerStatus_() {
+  try {
+    const st = (typeof getMeterStatus === 'function') ? getMeterStatus() : null;
+    if (!st || !st.configured) return; /* meter not set up yet - nothing to judge */
+
+    const ss  = ensureWorkbook_();
+    const tz  = ss.getSpreadsheetTimeZone() || 'Asia/Kolkata';
+    const cfg = getConfig();
+    const p   = PropertiesService.getScriptProperties();
+    const now = new Date();
+
+    const nowState  = (st.ageMin !== null && st.ageMin <= cfg.powerGapMin) ? 'ON' : 'OFF';
+    const prevState = p.getProperty(PWR_STATE_KEY) || null;
+    const prevSince = p.getProperty(PWR_SINCE_KEY) || null;
+
+    if (prevState === null) {
+      /* first time this is ever run - just record, don't log a false event */
+      p.setProperty(PWR_STATE_KEY, nowState);
+      p.setProperty(PWR_SINCE_KEY, now.toISOString());
+      return;
+    }
+    if (nowState === prevState) return;
+
+    const sinceT = prevSince ? new Date(prevSince).getTime() : now.getTime();
+    const gapMin = Math.max(0, Math.round((now.getTime() - sinceT) / 60000));
+    const label  = (nowState === 'OFF') ? 'POWER CUT' : 'POWER RESTORED';
+    const note   = (nowState === 'OFF')
+      ? 'Energy meter stopped reporting (no reading for ' + (st.ageMin || cfg.powerGapMin) + '+ min)'
+      : 'Energy meter reporting again, power was off for about ' + gapMin + ' min';
+
+    ensurePowerSheet_(ss).appendRow([
+      Utilities.formatDate(now, tz, 'yyyy-MM-dd'),
+      Utilities.formatDate(now, tz, 'HH:mm:ss'),
+      label,
+      gapMin,
+      note
+    ]);
+    p.setProperty(PWR_STATE_KEY, nowState);
+    p.setProperty(PWR_SINCE_KEY, now.toISOString());
+  } catch (err) {
+    console.error('evaluatePowerStatus_ failed: ' + ((err && err.message) || err));
+  }
+}
+
+/* Summary the dashboard shows: current state, how long it has held,
+   and how many cuts have happened today / in the last 7 days. */
+function getPowerSummary_() {
+  try {
+    evaluatePowerStatus_();
+
+    const ss  = ensureWorkbook_();
+    const tz  = ss.getSpreadsheetTimeZone() || 'Asia/Kolkata';
+    const p   = PropertiesService.getScriptProperties();
+    const now = new Date();
+    const todayStr  = Utilities.formatDate(now, tz, 'yyyy-MM-dd');
+    const weekAgoMs = now.getTime() - 7 * 24 * 60 * 60 * 1000;
+
+    const state = p.getProperty(PWR_STATE_KEY) || 'ON';
+    const since = p.getProperty(PWR_SINCE_KEY) || null;
+    const sinceMin = since ? Math.max(0, Math.round((now.getTime() - new Date(since).getTime()) / 60000)) : null;
+
+    const sh = ensurePowerSheet_(ss);
+    const last = sh.getLastRow();
+    let cutsToday = 0, cutsWeek = 0, offMinToday = 0, lastEvent = null;
+
+    if (last >= 2) {
+      const rows = sh.getRange(2, 1, last - 1, POWER_HEADERS.length).getValues();
+      rows.forEach(function (r) {
+        const dateStr = (r[0] instanceof Date) ? Utilities.formatDate(r[0], tz, 'yyyy-MM-dd') : String(r[0]).trim();
+        const timeStr = (r[1] instanceof Date) ? Utilities.formatDate(r[1], tz, 'HH:mm:ss') : String(r[1]).trim();
+        const event   = String(r[2]).trim();
+        const gapMin  = Number(r[3]) || 0;
+        const rowMs   = new Date(dateStr + 'T' + timeStr).getTime();
+
+        if (event === 'POWER CUT') {
+          if (dateStr === todayStr) cutsToday++;
+          if (!isNaN(rowMs) && rowMs >= weekAgoMs) cutsWeek++;
+        }
+        if (event === 'POWER RESTORED' && dateStr === todayStr) offMinToday += gapMin;
+        lastEvent = { date: dateStr, time: timeStr, event: event, gapMin: gapMin, note: String(r[4]) };
+      });
+    }
+    /* if currently off and it started today, count that ongoing gap too */
+    if (state === 'OFF' && since) {
+      const sinceDateStr = Utilities.formatDate(new Date(since), tz, 'yyyy-MM-dd');
+      if (sinceDateStr === todayStr) offMinToday += (sinceMin || 0);
+    }
+
+    return {
+      state: state,
+      sinceMin: sinceMin,
+      cutsToday: cutsToday,
+      cutsWeek: cutsWeek,
+      offMinToday: offMinToday,
+      lastEvent: lastEvent
+    };
+  } catch (err) {
+    return null;
+  }
+}
+
+/* ============================================================
  *  CONFIG
  * ========================================================== */
 
@@ -441,6 +589,7 @@ function getConfig() {
     baseLoadW:      n('base_load_w', 1180),
     co2Factor:      n('co2_factor', 0.82),
     historyDays:    Math.max(7, n('history_days', 30)),
+    powerGapMin:    Math.max(6, n('power_gap_min', 11)),
     raw:            map
   };
 }
@@ -758,6 +907,7 @@ function getCompleteDashboardState() {
     totals: totals,
     inverter: (typeof getSolaxSnapshot === 'function') ? getSolaxSnapshot() : null,
     meter: (typeof getMeterStatus === 'function') ? safeMeterStatus_() : null,
+    power: safePowerSummary_(),
     utility: getUtilityDays_(400),
     uppcl: (typeof getUppclStatus === 'function') ? safeUppclStatus_() : null,
     liveBuffer: getLiveBuffer_()

@@ -208,7 +208,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
       </div>
     </div>
     <div class="row">
-      <span class="chip" id="chVer">v4.15.0</span>
+      <span class="chip" id="chVer">v4.16.0</span>
       <span class="clock" id="clock">--:--:--</span>
     </div>
     <div class="row">
@@ -282,6 +282,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
       </div>
       <span class="chip" id="chPhase" hidden><span class="dot"></span>—</span>
       <span class="chip" id="chLink" hidden><span class="dot"></span>LIVE</span>
+      <span class="chip" id="chPower" hidden><span class="dot"></span>—</span>
     </div>
 
     <div class="spread" style="padding:4px 6px 0">
@@ -292,6 +293,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
         <span><i style="background:var(--grid)"></i>Grid <span class="dim">(green while exporting)</span></span>
       </div>
     </div>
+    <div class="t-xs mut" id="powerLine" style="padding:2px 6px 6px" hidden></div>
     <svg id="flow" viewBox="0 0 1000 440" preserveAspectRatio="xMidYMid meet"></svg>
   </div>
 
@@ -474,7 +476,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
   </div><!-- /board -->
 
   <div class="t-xs dim" style="text-align:center;padding:6px 0 18px">
-    PC311_W_TY Solar &amp; Grid Command Center · Build <span id="footVer">4.15.0</span> · <span id="footPlant">—</span>
+    PC311_W_TY Solar &amp; Grid Command Center · Build <span id="footVer">4.16.0</span> · <span id="footPlant">—</span>
   </div>
 </div>
 
@@ -512,7 +514,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
  * PC311_W_TY — Solar & Grid Command Center  |  Front end
  * Build 4.0.0
  *************************************************************/
-const BUILD = '4.15.0';
+const BUILD = '4.16.0';
 
 const S = {
   cfg: null,
@@ -535,6 +537,7 @@ const S = {
   busy: false,
   device: null,
   inverter: null,
+  power: null,
   utility: [],
   uppcl: null,
   utilRange: 30
@@ -726,6 +729,7 @@ function refreshFromCloud(first) {
       S.totals = st.totals;
       S.inverter = st.inverter || null;
       S.device = st.meter || null;
+      S.power = st.power || null;
       S.utility = st.utility || [];
       S.uppcl = st.uppcl || null;
       if (st.liveBuffer && st.liveBuffer.length && !S.trend.length) {
@@ -818,6 +822,45 @@ function updateLiveBar() {
   bar.className = 'livebar ' + cls;
   $('lbTitle').textContent = title;
   $('lbSub').textContent   = sub;
+}
+
+/* ------------------------------------------------------------
+ *  HOME POWER ON/OFF
+ *  Tells, right on the live diagram, whether the house is
+ *  currently receiving grid power, and how many times it has
+ *  cut and come back. Inferred from whether the energy meter
+ *  at the grid connection is still reporting - that meter only
+ *  has power to talk to its own cloud while the incoming line
+ *  is live, so a gap in its readings means the home's power is
+ *  off, not merely that the WiFi dropped.
+ * ---------------------------------------------------------- */
+function hm_(mins) {
+  mins = Math.max(0, Math.round(mins || 0));
+  const h = Math.floor(mins / 60), m = mins % 60;
+  return h > 0 ? (h + 'h ' + m + 'm') : (m + 'm');
+}
+
+function paintPower() {
+  const chip = $('chPower');
+  const line = $('powerLine');
+  if (!chip || !line) return;
+  const pw = S.power;
+
+  if (!pw || !pw.state) { chip.hidden = true; line.hidden = true; return; }
+
+  chip.hidden = false; line.hidden = false;
+  if (pw.state === 'ON') {
+    chip.className = 'chip ok';
+    chip.innerHTML = '<span class="dot"></span>GRID POWER: ON' +
+      (pw.sinceMin != null ? ' · ' + hm_(pw.sinceMin) : '');
+  } else {
+    chip.className = 'chip off';
+    chip.innerHTML = '<span class="dot"></span>GRID POWER: OFF' +
+      (pw.sinceMin != null ? ' · ' + hm_(pw.sinceMin) : '');
+  }
+  line.textContent = 'Power cuts today: ' + (pw.cutsToday || 0) +
+    ' · last 7 days: ' + (pw.cutsWeek || 0) +
+    ' · off time today: ' + hm_(pw.offMinToday);
 }
 function setSel(id, v) {
   const el = $(id);
@@ -1031,6 +1074,7 @@ function paintAll(light) {
 
   drawFlow(last.solarW, last.loadW);
   updateLiveBar();
+  paintPower();
   paintTrend();
   paintMix(t.gen, t.imp, t.exp, selfUse);
   if (!light) { paintHist(); paintMyEnergy(); paintUtility(); renderTable(); }

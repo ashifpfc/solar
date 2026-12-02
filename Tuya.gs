@@ -517,6 +517,12 @@ function pullMeterQuiet_() {
     p.setProperty(MP.errAt, new Date().toISOString());
     p.setProperty(MP.errMsg, msg.slice(0, 220));
   }
+  /* Runs every 5 minutes, day and night, whether or not anyone has the
+     dashboard open - so this is also where home power cut/restored
+     events get noticed and logged in real time, not just when viewed. */
+  if (typeof evaluatePowerStatus_ === 'function') {
+    try { evaluatePowerStatus_(); } catch (ignore) { /* never block the meter pull on this */ }
+  }
 }
 
 /* ============================================================
