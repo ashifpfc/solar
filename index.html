@@ -208,7 +208,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
       </div>
     </div>
     <div class="row">
-      <span class="chip" id="chVer">v4.13.0</span>
+      <span class="chip" id="chVer">v4.14.0</span>
       <span class="clock" id="clock">--:--:--</span>
     </div>
     <div class="row">
@@ -474,7 +474,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
   </div><!-- /board -->
 
   <div class="t-xs dim" style="text-align:center;padding:6px 0 18px">
-    PC311_W_TY Solar &amp; Grid Command Center · Build <span id="footVer">4.13.0</span> · <span id="footPlant">—</span>
+    PC311_W_TY Solar &amp; Grid Command Center · Build <span id="footVer">4.14.0</span> · <span id="footPlant">—</span>
   </div>
 </div>
 
@@ -512,7 +512,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
  * PC311_W_TY — Solar & Grid Command Center  |  Front end
  * Build 4.0.0
  *************************************************************/
-const BUILD = '4.13.0';
+const BUILD = '4.14.0';
 
 const S = {
   cfg: null,
@@ -1098,6 +1098,12 @@ function flowPanels_(x, y, w, h, lit, P) {
 
 /* A quiet block of the day's totals, placed in the corner the
    cable run leaves empty, so nothing on screen is wasted. */
+function flowTodayExtraH_() {
+  const periods = (typeof myEnergyPeriods === 'function') ? myEnergyPeriods() : [];
+  const mon = periods[2];
+  return (mon && mon.n) ? 85 : 0;
+}
+
 function flowToday_(x, y, w, P, big) {
   const t = (typeof todayVals === 'function' && S.cfg) ? todayVals() : null;
   if (!t) return '';
@@ -1111,8 +1117,32 @@ function flowToday_(x, y, w, P, big) {
     ['Sent out', t.exp.toFixed(1) + ' kWh', P.cOK],
     ['Self powered', pct + '%', P.txt]
   ];
+
+  /* cumulative for the current month, squeezed in below, a bit smaller */
+  const periods = (typeof myEnergyPeriods === 'function') ? myEnergyPeriods() : [];
+  const mon = periods[2];
+  const monRows = [];
+  if (mon && mon.n && S.cfg) {
+    const netAmt = mon.exp * (S.cfg.exportRate || 0) - mon.imp * (S.cfg.importRate || 0);
+    monRows.push(['Taken in', mon.imp.toFixed(1) + ' kWh', P.cG]);
+    monRows.push(['Sent out', mon.exp.toFixed(1) + ' kWh', P.cOK]);
+    monRows.push(['Savings', cur(mon.sav), P.cOK]);
+    monRows.push([netAmt >= 0 ? 'Bill due' : 'In credit', cur(Math.abs(netAmt)), netAmt >= 0 ? P.cG : P.cOK]);
+  }
+
   const ls = big ? 10.5 : 10, vs = big ? 11.5 : 11, step = big ? 20 : 19;
-  const h = 34 + rows.length * step;
+  const ls2 = 9, vs2 = 9.5, step2 = 14;
+
+  /* today block occupies y+21 (title) .. y+40+(rows.length-1)*step (last row baseline) */
+  const todayLastBaseline = y + 40 + (rows.length - 1) * step;
+  const lineY  = todayLastBaseline + 14;          // divider line, below last today row
+  const labelY = lineY + 13;                      // "THIS MONTH" label baseline
+  const monFirstBaseline = labelY + 15;            // first month row baseline
+  const monLastBaseline = monFirstBaseline + Math.max(0, monRows.length - 1) * step2;
+  const h = monRows.length
+    ? (monLastBaseline - y) + 10
+    : (todayLastBaseline - y) + 14;
+
   let g = '<g><rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="12" fill="' + P.fill +
           '" stroke="' + P.line + '" stroke-width="1.5"/>' +
           '<text x="' + (x + 12) + '" y="' + (y + 21) + '" font-size="10.5" font-weight="800" letter-spacing="0.7" fill="' + P.mut + '">TODAY</text>';
@@ -1121,6 +1151,16 @@ function flowToday_(x, y, w, P, big) {
     g += '<text x="' + (x + 12) + '" y="' + ry + '" font-size="' + ls + '" fill="' + P.mut + '">' + r[0] + '</text>' +
          '<text x="' + (x + w - 12) + '" y="' + ry + '" text-anchor="end" font-size="' + vs + '" font-weight="800" fill="' + r[2] + '">' + r[1] + '</text>';
   });
+  if (monRows.length) {
+    g += '<line x1="' + (x + 12) + '" y1="' + lineY + '" x2="' + (x + w - 12) + '" y2="' + lineY +
+         '" stroke="' + P.line + '" stroke-width="1"/>' +
+         '<text x="' + (x + 12) + '" y="' + labelY + '" font-size="8.5" font-weight="800" letter-spacing="0.6" fill="' + P.mut + '">THIS MONTH (' + mon.n + 'd)</text>';
+    monRows.forEach(function (r, i) {
+      const ry = monFirstBaseline + i * step2;
+      g += '<text x="' + (x + 12) + '" y="' + ry + '" font-size="' + ls2 + '" fill="' + P.mut + '">' + r[0] + '</text>' +
+           '<text x="' + (x + w - 12) + '" y="' + ry + '" text-anchor="end" font-size="' + vs2 + '" font-weight="800" fill="' + r[2] + '">' + r[1] + '</text>';
+    });
+  }
   return g + '</g>';
 }
 
@@ -1186,7 +1226,7 @@ function drawFlow(solarW, loadW) {
     svg += flowRun_(importing ? 'M 840 378 L 780 378' : 'M 780 378 L 840 378', gridCol, grid !== 0, flowSpeed_(grid), 2, P);
     svg += flowBox_(840, 338, 150, 80, gridCol, 'GRID', importing ? 'drawing in' : 'sending out',
                     w(Math.abs(grid)) + ' W', gridCol, P);
-    svg += flowToday_(28, 136, 186, P, false);
+    svg += flowToday_(28, 122, 186, P, false);
   } else {
     /* ---------------- stacked, for a phone ---------------- */
     svg += flowSun_(44, 42, 14, lit, P);
@@ -1221,7 +1261,7 @@ function drawFlow(solarW, loadW) {
     svg += flowBox_(238, gy, 180, 78, gridCol, 'GRID', importing ? 'drawing in' : 'sending out',
                     w(Math.abs(grid)) + ' W', gridCol, P, true);
     svg += flowToday_(22, gy - 4, 190, P, false);
-    el.setAttribute('viewBox', '0 0 440 ' + (gy + 140));
+    el.setAttribute('viewBox', '0 0 440 ' + (gy + 140 + flowTodayExtraH_()));
   }
 
   el.innerHTML = svg;
