@@ -208,7 +208,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
       </div>
     </div>
     <div class="row">
-      <span class="chip" id="chVer">v4.14.0</span>
+      <span class="chip" id="chVer">v4.15.0</span>
       <span class="clock" id="clock">--:--:--</span>
     </div>
     <div class="row">
@@ -474,7 +474,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
   </div><!-- /board -->
 
   <div class="t-xs dim" style="text-align:center;padding:6px 0 18px">
-    PC311_W_TY Solar &amp; Grid Command Center · Build <span id="footVer">4.14.0</span> · <span id="footPlant">—</span>
+    PC311_W_TY Solar &amp; Grid Command Center · Build <span id="footVer">4.15.0</span> · <span id="footPlant">—</span>
   </div>
 </div>
 
@@ -512,7 +512,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
  * PC311_W_TY — Solar & Grid Command Center  |  Front end
  * Build 4.0.0
  *************************************************************/
-const BUILD = '4.14.0';
+const BUILD = '4.15.0';
 
 const S = {
   cfg: null,
@@ -639,10 +639,18 @@ function toggleTheme() {
   drawFlow();
 }
 
+/* ---------- plant time (this plant is in Lucknow, India — always show India time,
+   regardless of the timezone of whoever is viewing the dashboard) ---------- */
+const IST_OFFSET_MIN = 330; /* UTC+5:30, fixed, India has no daylight saving */
+function nowIST() {
+  const n = new Date();
+  return new Date(n.getTime() + (IST_OFFSET_MIN + n.getTimezoneOffset()) * 60000);
+}
+
 /* ---------- daylight ---------- */
 function isDay() {
   if (!S.cfg) return true;
-  const h = new Date().getHours();
+  const h = nowIST().getHours();
   return h >= S.cfg.dayStart && h < S.cfg.dayEnd;
 }
 
@@ -655,7 +663,7 @@ window.addEventListener('DOMContentLoaded', () => {
     if (t) document.documentElement.setAttribute('data-theme', t);
   } catch (e) {}
 
-  const d = new Date();
+  const d = nowIST();
   $('inDate').value = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   $('chVer').textContent = 'v' + BUILD;
   $('footVer').textContent = BUILD;
@@ -690,7 +698,7 @@ function applyFallbackConfig() {
 }
 
 function tickClock() {
-  $('clock').textContent = new Date().toTimeString().slice(0, 8);
+  $('clock').textContent = nowIST().toTimeString().slice(0, 8) + ' IST';
   const ph = $('chPhase');
   if (ph) {
     if (isDay()) { ph.className = 'chip sun'; ph.innerHTML = '<span class="dot"></span>DAYLIGHT'; }
@@ -887,7 +895,7 @@ function localPulse() {
   S.pending.exp += (Math.max(0, -gridW) * hours) / 1000;
   S.pending.pulses += 1;
 
-  S.trend.push({ time: new Date().toTimeString().slice(0, 8), solarW, loadW, voltage: volt, delta,
+  S.trend.push({ time: nowIST().toTimeString().slice(0, 8), solarW, loadW, voltage: volt, delta,
                  current: Number((loadW / volt).toFixed(2)), selfUseW });
   if (S.trend.length > 120) S.trend.shift();
 
@@ -896,7 +904,7 @@ function localPulse() {
 
 /* flush the banked deltas into the sheet */
 function pushToCloud(manual) {
-  if (!hasBackend()) { $('banner').textContent = 'Demo figures · ' + new Date().toTimeString().slice(0, 8) + ' — tap Connect to store readings.'; return; }
+  if (!hasBackend()) { $('banner').textContent = 'Demo figures · ' + nowIST().toTimeString().slice(0, 8) + ' IST — tap Connect to store readings.'; return; }
   if (S.busy) return;
   const last = S.trend.length ? S.trend[S.trend.length - 1] : { solarW: 0, loadW: 0, voltage: 231.5, current: 0 };
   const p = S.pending;
@@ -1695,7 +1703,9 @@ function exportCsv() {
   const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = (S.cfg ? S.cfg.deviceId : 'solar') + '_history_' + new Date().toISOString().slice(0, 10) + '.csv';
+  const dIST = nowIST();
+  const dStr = dIST.getFullYear() + '-' + String(dIST.getMonth() + 1).padStart(2, '0') + '-' + String(dIST.getDate()).padStart(2, '0');
+  a.download = (S.cfg ? S.cfg.deviceId : 'solar') + '_history_' + dStr + '.csv';
   a.click();
   toast('CSV exported.');
 }
