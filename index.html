@@ -208,7 +208,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
       </div>
     </div>
     <div class="row">
-      <span class="chip" id="chVer">v4.17.0</span>
+      <span class="chip" id="chVer">v4.18.0</span>
       <span class="clock" id="clock">--:--:--</span>
     </div>
     <div class="row">
@@ -295,9 +295,11 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
       </div>
     </div>
     <div class="t-xs mut" id="powerLine" style="padding:2px 6px 6px" hidden></div>
+    <div class="t-xs" id="expectedLine" style="padding:0 6px 2px;font-weight:700" hidden></div>
     <div class="t-xs mut" id="weatherLine" style="padding:0 6px 6px;cursor:pointer" hidden onclick="toggleWeatherPanel()"></div>
     <div id="weatherPanel" hidden style="padding:2px 6px 10px;border-top:1px solid var(--line2);margin:0 6px">
       <canvas id="cWeather" height="70"></canvas>
+      <div class="t-xs mut" id="weatherDayTotals" style="padding-top:4px"></div>
     </div>
     <svg id="flow" viewBox="0 0 1000 440" preserveAspectRatio="xMidYMid meet"></svg>
   </div>
@@ -481,7 +483,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
   </div><!-- /board -->
 
   <div class="t-xs dim" style="text-align:center;padding:6px 0 18px">
-    PC311_W_TY Solar &amp; Grid Command Center · Build <span id="footVer">4.17.0</span> · <span id="footPlant">—</span>
+    PC311_W_TY Solar &amp; Grid Command Center · Build <span id="footVer">4.18.0</span> · <span id="footPlant">—</span>
   </div>
 </div>
 
@@ -519,7 +521,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
  * PC311_W_TY — Solar & Grid Command Center  |  Front end
  * Build 4.0.0
  *************************************************************/
-const BUILD = '4.17.0';
+const BUILD = '4.18.0';
 
 const S = {
   cfg: null,
@@ -924,7 +926,7 @@ function paintWeather() {
   if (!chip) return;
   const w = S.weather;
 
-  if (!w || !w.ok || !w.current) { chip.hidden = true; if (line) line.hidden = true; return; }
+  if (!w || !w.ok || !w.current) { chip.hidden = true; if (line) line.hidden = true; paintExpected(); return; }
   const c = w.current;
 
   chip.hidden = false;
@@ -941,6 +943,42 @@ function paintWeather() {
 
   const panel = $('weatherPanel');
   if (panel && !panel.hidden) paintWeatherChart();
+  paintExpected();
+}
+
+/* ---------- expected vs actual generation (weather-based forecast) ---------- */
+function lastSolarW_() {
+  return S.trend.length ? (S.trend[S.trend.length - 1].solarW || 0) : 0;
+}
+
+function paintExpected() {
+  const el = $('expectedLine');
+  if (!el) return;
+  const w = S.weather;
+  const c = w && w.ok ? w.current : null;
+
+  if (!c || c.expectedKw == null) { el.hidden = true; return; }
+
+  const expW = Math.round(c.expectedKw * 1000);
+  const actW = Math.round(lastSolarW_());
+  el.hidden = false;
+
+  if (expW < 50) {
+    /* night / negligible sun - nothing meaningful to compare */
+    el.style.color = css('--mut');
+    el.textContent = 'Expected generation now: ' + expW.toLocaleString() + ' W (too little sun to compare)';
+    return;
+  }
+
+  const pct = Math.round((actW / expW) * 100);
+  let color = css('--good');
+  let note = '';
+  if (pct < 60) { color = css('--bad'); note = ' — well below forecast, worth checking'; }
+  else if (pct < 85) { color = css('--solar'); note = ' — a bit below forecast'; }
+
+  el.style.color = color;
+  el.textContent = 'Expected now: ' + expW.toLocaleString() + ' W · Actual: ' + actW.toLocaleString() +
+    ' W · ' + pct + '% of forecast' + note;
 }
 
 function toggleWeatherPanel() {
@@ -959,6 +997,7 @@ function paintWeatherChart() {
   const labels = w.hours.map(h => h.hour);
   const cloud = w.hours.map(h => h.cloudPct != null ? h.cloudPct : null);
   const radiation = w.hours.map(h => h.radiation != null ? h.radiation : null);
+  const expected = w.hours.map(h => h.expectedKw != null ? h.expectedKw : null);
 
   if (!chWeather) {
     chWeather = new Chart(el.getContext('2d'), {
@@ -966,15 +1005,17 @@ function paintWeatherChart() {
       data: {
         labels: labels,
         datasets: [
-          { type: 'bar', label: 'Cloud Cover %', data: cloud, backgroundColor: 'rgba(148,163,184,.45)', borderRadius: 4, yAxisID: 'y', order: 2 },
-          { type: 'line', label: 'Sun Radiation (W/m²)', data: radiation, borderColor: '#fbbf24', backgroundColor: 'rgba(251,191,36,.12)', fill: true, tension: .3, pointRadius: 0, borderWidth: 2, yAxisID: 'y1', order: 1 }
+          { type: 'bar', label: 'Cloud Cover %', data: cloud, backgroundColor: 'rgba(148,163,184,.45)', borderRadius: 4, yAxisID: 'y', order: 3 },
+          { type: 'line', label: 'Sun Radiation (W/m²)', data: radiation, borderColor: '#fbbf24', backgroundColor: 'rgba(251,191,36,.12)', fill: true, tension: .3, pointRadius: 0, borderWidth: 2, yAxisID: 'y1', order: 2 },
+          { type: 'line', label: 'Expected Generation (kW)', data: expected, borderColor: '#38bdf8', backgroundColor: 'transparent', borderDash: [5, 3], fill: false, tension: .3, pointRadius: 0, borderWidth: 2, yAxisID: 'y2', order: 1 }
         ]
       },
       options: baseOpts({
         scales: {
           x: { ticks: { color: css('--mut'), maxTicksLimit: 12, font: { size: 9 } }, grid: { color: gridColor() } },
           y: { min: 0, max: 100, ticks: { color: css('--mut'), font: { size: 9 } }, grid: { color: gridColor() }, title: { display: true, text: 'Cloud %', color: css('--mut'), font: { size: 9 } } },
-          y1: { min: 0, position: 'right', ticks: { color: css('--mut'), font: { size: 9 } }, grid: { display: false }, title: { display: true, text: 'W/m²', color: css('--mut'), font: { size: 9 } } }
+          y1: { min: 0, position: 'right', ticks: { color: css('--mut'), font: { size: 9 } }, grid: { display: false }, title: { display: true, text: 'W/m²', color: css('--mut'), font: { size: 9 } } },
+          y2: { min: 0, position: 'right', display: false, ticks: { color: css('--mut'), font: { size: 9 } }, grid: { display: false } }
         }
       })
     });
@@ -982,7 +1023,19 @@ function paintWeatherChart() {
     chWeather.data.labels = labels;
     chWeather.data.datasets[0].data = cloud;
     chWeather.data.datasets[1].data = radiation;
+    chWeather.data.datasets[2].data = expected;
     chWeather.update('none');
+  }
+
+  const totalsEl = $('weatherDayTotals');
+  if (totalsEl && w.forecast) {
+    const t = todayVals();
+    const actSoFar = Number(t.gen || 0);
+    const expSoFar = Number(w.forecast.expectedKwhSoFar || 0);
+    const pct = expSoFar > 0.05 ? Math.round((actSoFar / expSoFar) * 100) : null;
+    totalsEl.textContent = 'Today so far — Expected: ' + expSoFar.toFixed(2) + ' kWh · Actual: ' + actSoFar.toFixed(2) + ' kWh' +
+      (pct != null ? ' (' + pct + '%)' : '') +
+      ' · Forecast full day: ' + Number(w.forecast.expectedKwhFullDay || 0).toFixed(2) + ' kWh';
   }
 }
 

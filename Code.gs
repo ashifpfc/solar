@@ -21,7 +21,7 @@
  *     live figures from this workbook.
  *************************************************************/
 
-const APP_VERSION   = '4.17.0';
+const APP_VERSION   = '4.18.0';
 const SHEET_LOGS    = 'Live_Device_Logs';
 const SHEET_SUMMARY = 'Daily_Solar_Summary';
 const SHEET_CONFIG  = 'System_Config';
@@ -67,6 +67,9 @@ const DEFAULT_CONFIG = [
   ['location',         'Location',                    'Lucknow, India',       'Plant site'],
   ['latitude',         'Weather Latitude',            '26.8467',              'Used to fetch the local weather report; change this for a different city'],
   ['longitude',        'Weather Longitude',           '80.9462',              'Used to fetch the local weather report; change this for a different city'],
+  ['panel_tilt',       'Panel Tilt (degrees)',        '20',                   'Angle of the panels off horizontal; used to forecast expected generation'],
+  ['panel_azimuth',    'Panel Azimuth (degrees)',     '0',                    'Panel facing: 0=South, -90=East, 90=West, 180=North; used to forecast expected generation'],
+  ['performance_ratio','Performance Ratio (0-1)',     '0.78',                 'Real-world derating (inverter, wiring, heat, soiling) applied to the weather-based generation forecast'],
   ['utility',          'Utility / DISCOM',            'MVVNL',                'Distribution company'],
   ['array_make',       'Solar Panel Make',            'Polycab',              'Make of the PV modules, shown on the diagram'],
   ['inverter_1',       'Inverter 1 Make',             'Tata',                 'Make of the first inverter, shown on the diagram'],
@@ -555,7 +558,7 @@ function getPowerSummary_() {
  *  already hands back today's earlier hours alongside the
  *  forecast, so no logging sheet is needed to build a history.
  * ========================================================== */
-const WEATHER_CACHE_KEY = 'PC311_WEATHER_V1';
+const WEATHER_CACHE_KEY = 'PC311_WEATHER_V2';
 const WEATHER_CACHE_SEC = 3300; // ~55 min
 
 /* WMO weather codes -> a short label a homeowner understands */
@@ -607,8 +610,10 @@ function getWeatherSnapshot_() {
   const url = 'https://api.open-meteo.com/v1/forecast'
     + '?latitude=' + encodeURIComponent(cfg.latitude)
     + '&longitude=' + encodeURIComponent(cfg.longitude)
-    + '&current=cloud_cover,weather_code,temperature_2m,is_day,shortwave_radiation'
-    + '&hourly=cloud_cover,weather_code,temperature_2m,shortwave_radiation'
+    + '&current=cloud_cover,weather_code,temperature_2m,is_day,shortwave_radiation,global_tilted_irradiance'
+    + '&hourly=cloud_cover,weather_code,temperature_2m,shortwave_radiation,global_tilted_irradiance'
+    + '&tilt=' + encodeURIComponent(cfg.panelTilt)
+    + '&azimuth=' + encodeURIComponent(cfg.panelAzimuth)
     + '&timezone=Asia%2FKolkata&forecast_days=1';
 
   const resp = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
@@ -620,16 +625,39 @@ function getWeatherSnapshot_() {
   const hrly = (j && j.hourly) || {};
   const times = hrly.time || [];
 
+  /* Simple PVWatts-style estimate: expected AC power = capacity (kWp) x
+     (plane-of-array irradiance / 1000) x a performance ratio that absorbs
+     inverter/wiring losses, heat and some soiling. It is only an estimate -
+     good enough to flag "today should have made roughly this much" so a
+     shortfall can be cross-checked, not an exact yield guarantee. */
+  function expectedKw_(gtiWm2) {
+    if (gtiWm2 == null) return null;
+    return r2_(cfg.capacityKwp * (Math.max(0, gtiWm2) / 1000) * cfg.performanceRatio);
+  }
+
   const hours = times.map(function (t, i) {
+    const gti = (hrly.global_tilted_irradiance || [])[i];
+    const expKw = expectedKw_(gti);
     return {
       hour: String(t).slice(11, 16),
       cloudPct: (hrly.cloud_cover || [])[i],
       code: (hrly.weather_code || [])[i],
       tempC: (hrly.temperature_2m || [])[i],
-      radiation: (hrly.shortwave_radiation || [])[i]
+      radiation: (hrly.shortwave_radiation || [])[i],
+      gti: gti != null ? gti : null,
+      expectedKw: expKw
     };
   });
 
+  const nowHH = Utilities.formatDate(new Date(), 'Asia/Kolkata', 'HH:00');
+  let kwhSoFar = 0, kwhFullDay = 0;
+  hours.forEach(function (h) {
+    if (h.expectedKw == null) return;
+    kwhFullDay += h.expectedKw;
+    if (h.hour <= nowHH) kwhSoFar += h.expectedKw;
+  });
+
+  const curGti = cur.global_tilted_irradiance != null ? cur.global_tilted_irradiance : null;
   const result = {
     ok: true,
     fetchedAt: new Date().toISOString(),
@@ -639,10 +667,20 @@ function getWeatherSnapshot_() {
       tempC: cur.temperature_2m != null ? cur.temperature_2m : null,
       isDay: cur.is_day === 1,
       radiation: cur.shortwave_radiation != null ? cur.shortwave_radiation : null,
+      gti: curGti,
+      expectedKw: expectedKw_(curGti),
       label: weatherLabel_(cur.weather_code, cur.cloud_cover),
       icon: weatherIcon_(cur.weather_code, cur.is_day === 1)
     },
-    hours: hours
+    hours: hours,
+    forecast: {
+      capacityKwp: cfg.capacityKwp,
+      performanceRatio: cfg.performanceRatio,
+      tilt: cfg.panelTilt,
+      azimuth: cfg.panelAzimuth,
+      expectedKwhSoFar: r2_(kwhSoFar),
+      expectedKwhFullDay: r2_(kwhFullDay)
+    }
   };
 
   cache.put(WEATHER_CACHE_KEY, JSON.stringify(result), WEATHER_CACHE_SEC);
@@ -682,6 +720,9 @@ function getConfig() {
     location:       val('location', ''),
     latitude:       n('latitude', 26.8467),
     longitude:      n('longitude', 80.9462),
+    panelTilt:      n('panel_tilt', 20),
+    panelAzimuth:   n('panel_azimuth', 0),
+    performanceRatio: Math.min(1, Math.max(0.3, n('performance_ratio', 0.78))),
     utility:        val('utility', ''),
     arrayMake:      val('array_make', ''),
     inverter1:      val('inverter_1', 'Inverter 1'),
