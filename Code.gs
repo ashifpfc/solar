@@ -21,7 +21,7 @@
  *     live figures from this workbook.
  *************************************************************/
 
-const APP_VERSION   = '4.16.0';
+const APP_VERSION   = '4.17.0';
 const SHEET_LOGS    = 'Live_Device_Logs';
 const SHEET_SUMMARY = 'Daily_Solar_Summary';
 const SHEET_CONFIG  = 'System_Config';
@@ -65,6 +65,8 @@ const DEFAULT_CONFIG = [
   ['consumer_no',      'Consumer Number',             '5087980000',           'Utility consumer number'],
   ['application_no',   'Application Number',          'NP-UPMAV26-12900037',  'Net metering application reference'],
   ['location',         'Location',                    'Lucknow, India',       'Plant site'],
+  ['latitude',         'Weather Latitude',            '26.8467',              'Used to fetch the local weather report; change this for a different city'],
+  ['longitude',        'Weather Longitude',           '80.9462',              'Used to fetch the local weather report; change this for a different city'],
   ['utility',          'Utility / DISCOM',            'MVVNL',                'Distribution company'],
   ['array_make',       'Solar Panel Make',            'Polycab',              'Make of the PV modules, shown on the diagram'],
   ['inverter_1',       'Inverter 1 Make',             'Tata',                 'Make of the first inverter, shown on the diagram'],
@@ -545,6 +547,115 @@ function getPowerSummary_() {
 }
 
 /* ============================================================
+ *  WEATHER
+ *  A quick read of the sky above the plant (Open-Meteo, free,
+ *  no key needed) so a dip in solar generation can be told apart
+ *  from a meter/inverter problem. Cached for about an hour since
+ *  the sky doesn't need checking every 5 minutes, and Open-Meteo
+ *  already hands back today's earlier hours alongside the
+ *  forecast, so no logging sheet is needed to build a history.
+ * ========================================================== */
+const WEATHER_CACHE_KEY = 'PC311_WEATHER_V1';
+const WEATHER_CACHE_SEC = 3300; // ~55 min
+
+/* WMO weather codes -> a short label a homeowner understands */
+function weatherLabel_(code, cloudPct) {
+  code = Number(code);
+  if (code === 0) return 'Clear / Sunny';
+  if (code === 1) return 'Mostly Sunny';
+  if (code === 2) return 'Partly Cloudy';
+  if (code === 3) return 'Cloudy';
+  if (code >= 45 && code <= 48) return 'Foggy';
+  if (code >= 51 && code <= 57) return 'Light Drizzle';
+  if (code >= 61 && code <= 67) return 'Rain';
+  if (code >= 71 && code <= 77) return 'Snow';
+  if (code >= 80 && code <= 82) return 'Rain Showers';
+  if (code >= 85 && code <= 86) return 'Snow Showers';
+  if (code >= 95) return 'Thunderstorm';
+  if (cloudPct == null) return 'Unknown';
+  if (cloudPct < 20) return 'Clear / Sunny';
+  if (cloudPct < 50) return 'Partly Cloudy';
+  if (cloudPct < 85) return 'Cloudy';
+  return 'Overcast';
+}
+
+function weatherIcon_(code, isDay) {
+  code = Number(code);
+  if (code === 0) return isDay ? '☀️' : '🌙';
+  if (code === 1 || code === 2) return isDay ? '🌤️' : '☁️';
+  if (code === 3) return '☁️';
+  if (code >= 45 && code <= 48) return '🌫️';
+  if (code >= 51 && code <= 67) return '🌧️';
+  if (code >= 71 && code <= 77) return '❄️';
+  if (code >= 80 && code <= 82) return '🌦️';
+  if (code >= 95) return '⛈️';
+  return '🌡️';
+}
+
+/* Fetches (or reuses a cached copy of) today's weather: the current
+   sky condition plus every hour of today (past hours actually
+   observed, later hours forecast) so the dashboard can draw a
+   same-day history. */
+function getWeatherSnapshot_() {
+  const cache = CacheService.getScriptCache();
+  const cached = cache.get(WEATHER_CACHE_KEY);
+  if (cached) {
+    try { return JSON.parse(cached); } catch (ignore) {}
+  }
+
+  const cfg = getConfig();
+  const url = 'https://api.open-meteo.com/v1/forecast'
+    + '?latitude=' + encodeURIComponent(cfg.latitude)
+    + '&longitude=' + encodeURIComponent(cfg.longitude)
+    + '&current=cloud_cover,weather_code,temperature_2m,is_day,shortwave_radiation'
+    + '&hourly=cloud_cover,weather_code,temperature_2m,shortwave_radiation'
+    + '&timezone=Asia%2FKolkata&forecast_days=1';
+
+  const resp = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+  if (resp.getResponseCode() !== 200) {
+    throw new Error('Open-Meteo returned HTTP ' + resp.getResponseCode());
+  }
+  const j = JSON.parse(resp.getContentText());
+  const cur = (j && j.current) || {};
+  const hrly = (j && j.hourly) || {};
+  const times = hrly.time || [];
+
+  const hours = times.map(function (t, i) {
+    return {
+      hour: String(t).slice(11, 16),
+      cloudPct: (hrly.cloud_cover || [])[i],
+      code: (hrly.weather_code || [])[i],
+      tempC: (hrly.temperature_2m || [])[i],
+      radiation: (hrly.shortwave_radiation || [])[i]
+    };
+  });
+
+  const result = {
+    ok: true,
+    fetchedAt: new Date().toISOString(),
+    current: {
+      cloudPct: cur.cloud_cover != null ? cur.cloud_cover : null,
+      code: cur.weather_code != null ? cur.weather_code : null,
+      tempC: cur.temperature_2m != null ? cur.temperature_2m : null,
+      isDay: cur.is_day === 1,
+      radiation: cur.shortwave_radiation != null ? cur.shortwave_radiation : null,
+      label: weatherLabel_(cur.weather_code, cur.cloud_cover),
+      icon: weatherIcon_(cur.weather_code, cur.is_day === 1)
+    },
+    hours: hours
+  };
+
+  cache.put(WEATHER_CACHE_KEY, JSON.stringify(result), WEATHER_CACHE_SEC);
+  return result;
+}
+
+function safeWeather_() {
+  try { return getWeatherSnapshot_(); } catch (err) {
+    return { ok: false, error: String((err && err.message) || err) };
+  }
+}
+
+/* ============================================================
  *  CONFIG
  * ========================================================== */
 
@@ -569,6 +680,8 @@ function getConfig() {
     consumerNo:     val('consumer_no', ''),
     applicationNo:  val('application_no', ''),
     location:       val('location', ''),
+    latitude:       n('latitude', 26.8467),
+    longitude:      n('longitude', 80.9462),
     utility:        val('utility', ''),
     arrayMake:      val('array_make', ''),
     inverter1:      val('inverter_1', 'Inverter 1'),
@@ -908,6 +1021,7 @@ function getCompleteDashboardState() {
     inverter: (typeof getSolaxSnapshot === 'function') ? getSolaxSnapshot() : null,
     meter: (typeof getMeterStatus === 'function') ? safeMeterStatus_() : null,
     power: safePowerSummary_(),
+    weather: safeWeather_(),
     utility: getUtilityDays_(400),
     uppcl: (typeof getUppclStatus === 'function') ? safeUppclStatus_() : null,
     liveBuffer: getLiveBuffer_()

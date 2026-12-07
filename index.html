@@ -208,7 +208,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
       </div>
     </div>
     <div class="row">
-      <span class="chip" id="chVer">v4.16.0</span>
+      <span class="chip" id="chVer">v4.17.0</span>
       <span class="clock" id="clock">--:--:--</span>
     </div>
     <div class="row">
@@ -283,6 +283,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
       <span class="chip" id="chPhase" hidden><span class="dot"></span>—</span>
       <span class="chip" id="chLink" hidden><span class="dot"></span>LIVE</span>
       <span class="chip" id="chPower" hidden><span class="dot"></span>—</span>
+      <span class="chip" id="chWeather" hidden onclick="toggleWeatherPanel()" style="cursor:pointer" title="Tap for today's weather history">—</span>
     </div>
 
     <div class="spread" style="padding:4px 6px 0">
@@ -294,6 +295,10 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
       </div>
     </div>
     <div class="t-xs mut" id="powerLine" style="padding:2px 6px 6px" hidden></div>
+    <div class="t-xs mut" id="weatherLine" style="padding:0 6px 6px;cursor:pointer" hidden onclick="toggleWeatherPanel()"></div>
+    <div id="weatherPanel" hidden style="padding:2px 6px 10px;border-top:1px solid var(--line2);margin:0 6px">
+      <canvas id="cWeather" height="70"></canvas>
+    </div>
     <svg id="flow" viewBox="0 0 1000 440" preserveAspectRatio="xMidYMid meet"></svg>
   </div>
 
@@ -476,7 +481,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
   </div><!-- /board -->
 
   <div class="t-xs dim" style="text-align:center;padding:6px 0 18px">
-    PC311_W_TY Solar &amp; Grid Command Center · Build <span id="footVer">4.16.0</span> · <span id="footPlant">—</span>
+    PC311_W_TY Solar &amp; Grid Command Center · Build <span id="footVer">4.17.0</span> · <span id="footPlant">—</span>
   </div>
 </div>
 
@@ -514,7 +519,7 @@ body.arranging .board > [data-card].card-off{display:block;opacity:.4}
  * PC311_W_TY — Solar & Grid Command Center  |  Front end
  * Build 4.0.0
  *************************************************************/
-const BUILD = '4.16.0';
+const BUILD = '4.17.0';
 
 const S = {
   cfg: null,
@@ -538,11 +543,12 @@ const S = {
   device: null,
   inverter: null,
   power: null,
+  weather: null,
   utility: [],
   uppcl: null,
   utilRange: 30
 };
-let chTrend, chMix, chHist;
+let chTrend, chMix, chHist, chWeather;
 /* ------------------------------------------------------------
  *  TRANSPORT
  *  embedded : running inside the script host, direct calls
@@ -730,6 +736,7 @@ function refreshFromCloud(first) {
       S.inverter = st.inverter || null;
       S.device = st.meter || null;
       S.power = st.power || null;
+      S.weather = st.weather || null;
       S.utility = st.utility || [];
       S.uppcl = st.uppcl || null;
       if (st.liveBuffer && st.liveBuffer.length && !S.trend.length) {
@@ -862,6 +869,123 @@ function paintPower() {
     ' · last 7 days: ' + (pw.cutsWeek || 0) +
     ' · off time today: ' + hm_(pw.offMinToday);
 }
+
+/* ---------- weather (sky condition over the plant) ---------- */
+function weatherChipClass_(code, cloudPct) {
+  code = Number(code);
+  if (code >= 95) return 'off';          // thunderstorm
+  if (code >= 51 && code <= 82) return 'off'; // rain / drizzle / showers
+  if (code === 0 || code === 1) return 'sun';
+  if (cloudPct != null && cloudPct >= 70) return 'off';
+  if (cloudPct != null && cloudPct >= 35) return 'warn';
+  return 'sun';
+}
+
+/* Compresses today's hours-so-far into short runs, e.g.
+   "Sunny 06:00-09:00, Cloudy 09:00-12:00, Sunny 12:00-now" */
+function weatherSummaryText_(w) {
+  if (!w || !w.hours || !w.hours.length) return '';
+  const nowHH = new Date().toTimeString().slice(0, 5);
+  const past = w.hours.filter(h => h.hour <= nowHH);
+  if (!past.length) return '';
+
+  const runs = [];
+  past.forEach(h => {
+    const lbl = weatherLabelShort_(h.code, h.cloudPct);
+    const last = runs[runs.length - 1];
+    if (last && last.label === lbl) { last.end = h.hour; }
+    else { runs.push({ label: lbl, start: h.hour, end: h.hour }); }
+  });
+  const changes = Math.max(0, runs.length - 1);
+  const avgCloud = Math.round(past.reduce((a, h) => a + (h.cloudPct || 0), 0) / past.length);
+  const parts = runs.slice(-3).map(r => r.label + ' ' + r.start + (r.end !== r.start ? '-' + r.end : ''));
+  return 'Today so far: ' + parts.join(', ') + (runs.length > 3 ? '…' : '') +
+    ' · ' + changes + ' change' + (changes === 1 ? '' : 's') + ' · avg cloud ' + avgCloud + '%';
+}
+
+function weatherLabelShort_(code, cloudPct) {
+  code = Number(code);
+  if (code >= 95) return 'Storm';
+  if (code >= 51 && code <= 82) return 'Rain';
+  if (code >= 45 && code <= 48) return 'Fog';
+  if (code === 0 || code === 1) return 'Sunny';
+  if (code === 2) return 'Partly Cloudy';
+  if (code === 3) return 'Cloudy';
+  if (cloudPct == null) return 'Sunny';
+  if (cloudPct < 20) return 'Sunny';
+  if (cloudPct < 50) return 'Partly Cloudy';
+  if (cloudPct < 85) return 'Cloudy';
+  return 'Overcast';
+}
+
+function paintWeather() {
+  const chip = $('chWeather');
+  const line = $('weatherLine');
+  if (!chip) return;
+  const w = S.weather;
+
+  if (!w || !w.ok || !w.current) { chip.hidden = true; if (line) line.hidden = true; return; }
+  const c = w.current;
+
+  chip.hidden = false;
+  chip.className = 'chip ' + weatherChipClass_(c.code, c.cloudPct);
+  chip.innerHTML = '<span class="dot"></span>' + (c.icon || '') + ' ' + (c.label || 'Weather') +
+    (c.tempC != null ? ' · ' + Math.round(c.tempC) + '°C' : '') +
+    (c.cloudPct != null ? ' · Cloud ' + Math.round(c.cloudPct) + '%' : '');
+
+  if (line) {
+    const summary = weatherSummaryText_(w);
+    if (summary) { line.hidden = false; line.textContent = summary + '  (tap for graph)'; }
+    else { line.hidden = true; }
+  }
+
+  const panel = $('weatherPanel');
+  if (panel && !panel.hidden) paintWeatherChart();
+}
+
+function toggleWeatherPanel() {
+  const panel = $('weatherPanel');
+  if (!panel) return;
+  panel.hidden = !panel.hidden;
+  if (!panel.hidden) paintWeatherChart();
+}
+
+function paintWeatherChart() {
+  const w = S.weather;
+  if (!w || !w.hours || !w.hours.length) return;
+  const el = $('cWeather');
+  if (!el || typeof Chart === 'undefined') return;
+
+  const labels = w.hours.map(h => h.hour);
+  const cloud = w.hours.map(h => h.cloudPct != null ? h.cloudPct : null);
+  const radiation = w.hours.map(h => h.radiation != null ? h.radiation : null);
+
+  if (!chWeather) {
+    chWeather = new Chart(el.getContext('2d'), {
+      type: 'bar',
+      data: {
+        labels: labels,
+        datasets: [
+          { type: 'bar', label: 'Cloud Cover %', data: cloud, backgroundColor: 'rgba(148,163,184,.45)', borderRadius: 4, yAxisID: 'y', order: 2 },
+          { type: 'line', label: 'Sun Radiation (W/m²)', data: radiation, borderColor: '#fbbf24', backgroundColor: 'rgba(251,191,36,.12)', fill: true, tension: .3, pointRadius: 0, borderWidth: 2, yAxisID: 'y1', order: 1 }
+        ]
+      },
+      options: baseOpts({
+        scales: {
+          x: { ticks: { color: css('--mut'), maxTicksLimit: 12, font: { size: 9 } }, grid: { color: gridColor() } },
+          y: { min: 0, max: 100, ticks: { color: css('--mut'), font: { size: 9 } }, grid: { color: gridColor() }, title: { display: true, text: 'Cloud %', color: css('--mut'), font: { size: 9 } } },
+          y1: { min: 0, position: 'right', ticks: { color: css('--mut'), font: { size: 9 } }, grid: { display: false }, title: { display: true, text: 'W/m²', color: css('--mut'), font: { size: 9 } } }
+        }
+      })
+    });
+  } else {
+    chWeather.data.labels = labels;
+    chWeather.data.datasets[0].data = cloud;
+    chWeather.data.datasets[1].data = radiation;
+    chWeather.update('none');
+  }
+}
+
 function setSel(id, v) {
   const el = $(id);
   for (let i = 0; i < el.options.length; i++) if (Number(el.options[i].value) === Number(v)) { el.selectedIndex = i; return; }
@@ -1075,6 +1199,7 @@ function paintAll(light) {
   drawFlow(last.solarW, last.loadW);
   updateLiveBar();
   paintPower();
+  paintWeather();
   paintTrend();
   paintMix(t.gen, t.imp, t.exp, selfUse);
   if (!light) { paintHist(); paintMyEnergy(); paintUtility(); renderTable(); }
@@ -1612,7 +1737,7 @@ function buildCharts() {
 }
 
 function restyleCharts() {
-  [chTrend, chHist].forEach(c => {
+  [chTrend, chHist, chWeather].forEach(c => {
     if (!c) return;
     c.options.scales.x.ticks.color = css('--mut');
     c.options.scales.y.ticks.color = css('--mut');
